@@ -55,6 +55,18 @@ MCPサーバーのURLは、ホスト上からは`http://localhost:8081/king-of-t
 
 この構成ではMCPエンドポイント自体の利用者認証は行わず、受け取ったAPIキーをKing of Timeへ渡す。共通ネットワークに参加できる相手を信頼できる範囲に限定すること。通信経路にAPIキーと勤怠情報が流れるため、別ホスト間や信頼できないネットワークではTLSとアクセス制御を設定する。
 
+## Sandbox API
+
+`sandbox_api/`はMCPではない独立したHTTPサービスで、現在はOpenSandboxを提供する。Sandboxの作成・コマンド・バイナリファイル・ターミナルの共通契約は[Sandbox API v1](./sandbox_api/README.md)を参照。プロバイダーの一覧はbot_managerが実行時にAPIから取得する。
+
+1. bot_toolsの`.env`とbot_managerの環境ファイル（開発なら`.env.dev`、本番なら`.env.prd`）に、同じ十分長いランダムな`SANDBOX_API_TOKEN`を設定する。`OPEN_SANDBOX_API_KEY`も両方でOpenSandboxサーバーと同じ値にする。トークンは例えば`openssl rand -hex 32`で生成できる。
+2. `docker network create bot-tools-mcp`を一度実行する（MCP用に作成済みなら不要）。
+3. bot_managerのルートから、開発環境は`docker compose --env-file .env.dev -f infra/compose.yaml -f infra/compose.bot-tools.dev.yaml up -d`、本番環境は`docker compose --env-file .env.prd -f infra/compose.production.yaml -f infra/compose.bot-tools.yaml up -d --build`を実行する。本番環境でマイグレーションが必要な場合は、先にbot_managerの手順に従って実行する。
+4. bot_toolsのルートから`docker compose --profile sandbox -f compose.yaml -f compose.bot-manager.yaml up -d --build sandbox-api`を実行する。Sandbox APIだけを起動する場合、MCPサーバーは起動しない。
+5. ホスト上のbot_managerには`SANDBOX_API_URL=http://localhost:8090`を設定する。本番Composeでは上記のoverrideが`http://sandbox-api:8090`を設定する。以後もComposeを更新するときは対応するoverrideファイルを指定する。
+
+Sandbox APIは共有ネットワーク内の`opensandbox-server:3000`に接続し、APIポートは既定でホストのループバックにのみ公開する。別構成では`SANDBOX_OPEN_SANDBOX_DOMAIN`と`SANDBOX_API_BIND_ADDRESS`を変更できる。APIトークンを持つクライアントはSandbox内でコマンドを実行できるため、公開範囲を制限し、必要に応じてTLSを設定する。E2Bの直接連携はbot_managerから削除済み。
+
 ## Remote filesとGoogle Drive
 
 MCPサーバーとスキーマのパスは、それぞれ`/remote-files/mcp`と`/remote-files/context-schema`、`/gdrive/mcp`と`/gdrive/context-schema`。ホスト上のbot_managerからは`http://localhost:8081`、共通Dockerネットワークからは`http://bot-tools-mcp`を先頭に付ける。

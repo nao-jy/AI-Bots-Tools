@@ -45,6 +45,20 @@ services:
       MCP_ALLOWED_ORIGIN: ${MCP_ALLOWED_ORIGIN:-http://localhost:8081}
     restart: unless-stopped
 
+  sandbox-api:
+    profiles: [sandbox]
+    stop_grace_period: 45s
+    build: ./sandbox_api
+    environment:
+      SANDBOX_API_TOKEN: ${SANDBOX_API_TOKEN:-}
+      OPEN_SANDBOX_DOMAIN: ${SANDBOX_OPEN_SANDBOX_DOMAIN:-opensandbox-server:3000}
+      OPEN_SANDBOX_API_KEY: ${OPEN_SANDBOX_API_KEY:-}
+    ports:
+      - "${SANDBOX_API_BIND_ADDRESS:-127.0.0.1}:${SANDBOX_API_PORT:-8090}:8090"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+
   searxng:
     image: docker.io/searxng/searxng:${SEARXNG_VERSION:-latest}
     environment:

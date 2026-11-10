@@ -5,6 +5,10 @@ services:
       bot-tools:
         aliases:
           - bot-tools-mcp
+  sandbox-api:
+    networks:
+      - default
+      - bot-tools
 
 networks:
   bot-tools:

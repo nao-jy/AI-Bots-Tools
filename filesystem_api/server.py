@@ -22,10 +22,19 @@ logger = logging.getLogger("filesystem_api")
 class Storage:
     def __init__(self, service, config):
         self.operator = opendal.AsyncOperator(service, **config)
-        self.local_root = Path(config.get("root", ".")).absolute() if service == "fs" else None
+        self.local_root = (
+            Path(config.get("root", ".")).absolute() if service == "fs" else None
+        )
 
     def path(self, path, empty=False):
-        if not isinstance(path, str) or (not empty and not path) or path.startswith("/") or "\\" in path or "\0" in path or any(x in (".", "..") for x in path.split("/")):
+        if (
+            not isinstance(path, str)
+            or (not empty and not path)
+            or path.startswith("/")
+            or "\\" in path
+            or "\0" in path
+            or any(x in (".", "..") for x in path.split("/"))
+        ):
             raise ValueError("Invalid storage path")
         if self.local_root:
             current = self.local_root
@@ -37,7 +46,10 @@ class Storage:
 
     async def read(self, path):
         path = self.path(path)
-        if not await self.operator.exists(path) or not (await self.operator.stat(path)).is_file:
+        if (
+            not await self.operator.exists(path)
+            or not (await self.operator.stat(path)).is_file
+        ):
             return None
         return await self.operator.read(path)
 
@@ -56,7 +68,11 @@ class Storage:
 
     async def list(self, prefix):
         prefix = self.path(prefix, empty=True)
-        directory = prefix if prefix.endswith("/") else prefix.rpartition("/")[0] + "/" if "/" in prefix else ""
+        directory = (
+            prefix
+            if prefix.endswith("/")
+            else prefix.rpartition("/")[0] + "/" if "/" in prefix else ""
+        )
         entries = await self.operator.list(directory, recursive=True)
         result = []
         async for entry in entries:
@@ -68,22 +84,36 @@ class Storage:
                 continue
             metadata = entry.metadata
             modified = metadata.last_modified or datetime.fromtimestamp(0, timezone.utc)
-            result.append({"path": entry.path, "size": metadata.content_length, "updatedAt": modified.isoformat()})
+            result.append(
+                {
+                    "path": entry.path,
+                    "size": metadata.content_length,
+                    "updatedAt": modified.isoformat(),
+                }
+            )
         return result
 
 
 class FilesystemContext(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
-    service: str = Field(min_length=1, title="OpenDAL service", json_schema_extra={"not": {"const": "memory"}})
-    config: dict[str, Annotated[str, Field(json_schema_extra={"writeOnly": True})]] = Field(title="OpenDAL configuration")
+    service: str = Field(
+        min_length=1,
+        title="OpenDAL service",
+        json_schema_extra={"not": {"const": "memory"}},
+    )
+    config: dict[str, Annotated[str, Field(json_schema_extra={"writeOnly": True})]] = (
+        Field(title="OpenDAL configuration")
+    )
 
     @field_validator("service")
     @classmethod
     def reject_memory_backend(cls, service: str) -> str:
         # Each operation creates a new operator, so memory writes would be lost.
         if service == "memory":
-            raise ValueError("The memory backend cannot be used with stateless operations")
+            raise ValueError(
+                "The memory backend cannot be used with stateless operations"
+            )
         return service
 
 
@@ -99,7 +129,12 @@ def create_app(token=None, fs_root=None):
         config = validated.config.copy()
         if service == "fs":
             relative = config.get("root", "")
-            if relative.startswith("/") or "\\" in relative or "\0" in relative or any(p in (".", "..") for p in relative.split("/")):
+            if (
+                relative.startswith("/")
+                or "\\" in relative
+                or "\0" in relative
+                or any(p in (".", "..") for p in relative.split("/"))
+            ):
                 raise ValueError("Invalid filesystem root")
             root = allowed_root
             for part in filter(None, relative.split("/")):
@@ -122,10 +157,16 @@ def create_app(token=None, fs_root=None):
     async def read(request: Request):
         data = await body(request)
         result = await storage(data.get("context")).read(data.get("path"))
-        return Response(result, media_type="application/octet-stream") if result is not None else Response(status_code=404)
+        return (
+            Response(result, media_type="application/octet-stream")
+            if result is not None
+            else Response(status_code=404)
+        )
 
     async def write(request: Request):
-        async with request.form(max_files=1, max_fields=2, max_part_size=1024 * 1024) as form:
+        async with request.form(
+            max_files=1, max_fields=2, max_part_size=1024 * 1024
+        ) as form:
             context = json.loads(form.get("context", ""))
             path = form.get("path")
             file = form.get("file")
@@ -136,34 +177,58 @@ def create_app(token=None, fs_root=None):
 
     async def delete(request: Request):
         data = await body(request)
-        return JSONResponse({"deleted": await storage(data.get("context")).delete(data.get("path"))})
+        return JSONResponse(
+            {"deleted": await storage(data.get("context")).delete(data.get("path"))}
+        )
 
     async def listing(request: Request):
         data = await body(request)
-        return JSONResponse({"entries": await storage(data.get("context")).list(data.get("prefix", ""))})
+        return JSONResponse(
+            {"entries": await storage(data.get("context")).list(data.get("prefix", ""))}
+        )
 
     async def rename(request: Request):
         data = await body(request)
         await storage(data.get("context")).rename(data.get("from"), data.get("to"))
         return Response(status_code=204)
 
-    app = Starlette(routes=[Route("/context-schema", context_schema), Route("/v1/read", read, methods=["POST"]), Route("/v1/write", write, methods=["POST"]), Route("/v1/delete", delete, methods=["POST"]), Route("/v1/list", listing, methods=["POST"]), Route("/v1/rename", rename, methods=["POST"])])
+    app = Starlette(
+        routes=[
+            Route("/context-schema", context_schema),
+            Route("/v1/read", read, methods=["POST"]),
+            Route("/v1/write", write, methods=["POST"]),
+            Route("/v1/delete", delete, methods=["POST"]),
+            Route("/v1/list", listing, methods=["POST"]),
+            Route("/v1/rename", rename, methods=["POST"]),
+        ]
+    )
 
     async def auth_errors(request, call_next):
         header = request.headers.get("authorization", "")
-        if not header.startswith("Bearer ") or not hmac.compare_digest(header[7:].encode(), token.encode()):
+        if not header.startswith("Bearer ") or not hmac.compare_digest(
+            header[7:].encode(), token.encode()
+        ):
             return JSONResponse({"error": "Unauthorized"}, status_code=401)
         try:
             return await call_next(request)
         except (ValueError, json.JSONDecodeError):
-            return JSONResponse({"error": "Invalid request or filesystem context"}, status_code=400)
+            return JSONResponse(
+                {"error": "Invalid request or filesystem context"}, status_code=400
+            )
         except Exception:
             logger.error("Filesystem API operation failed")
-            return JSONResponse({"error": "Filesystem operation failed"}, status_code=500)
+            return JSONResponse(
+                {"error": "Filesystem operation failed"}, status_code=500
+            )
 
     app.add_middleware(BaseHTTPMiddleware, dispatch=auth_errors)
     return app
 
 
 if __name__ == "__main__":
-    uvicorn.run(create_app(token=os.getenv("FILESYSTEM_API_TOKEN")), host="0.0.0.0", port=8091, access_log=False)
+    uvicorn.run(
+        create_app(token=os.getenv("FILESYSTEM_API_TOKEN")),
+        host="0.0.0.0",
+        port=8091,
+        access_log=False,
+    )

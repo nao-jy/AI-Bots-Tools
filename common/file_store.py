@@ -1,4 +1,5 @@
 """Short-lived capability URLs for files returned by MCP tools."""
+
 import os
 import secrets
 import time
@@ -10,6 +11,7 @@ import uvicorn
 from mcp.server import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 
+
 def run_file_server(mcp: MCPServer, port: int) -> None:
     """Run without access logs: the URL path itself is a file capability."""
     host = "0.0.0.0"
@@ -19,7 +21,9 @@ def run_file_server(mcp: MCPServer, port: int) -> None:
         transport_security=TransportSecuritySettings(
             enable_dns_rebinding_protection=True,
             allowed_hosts=[f"localhost:{port}"],
-            allowed_origins=[os.environ.get("MCP_ALLOWED_ORIGIN", "http://localhost:8081")],
+            allowed_origins=[
+                os.environ.get("MCP_ALLOWED_ORIGIN", "http://localhost:8081")
+            ],
         ),
     )
     uvicorn.run(app, host=host, port=port, access_log=False)
@@ -59,4 +63,8 @@ class FileStore:
         item = self._files.get(request.path_params["file_id"])
         if item is None:
             return Response(status_code=404, headers={"Cache-Control": "no-store"})
-        return Response(item.content, media_type="application/octet-stream", headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+        return Response(
+            item.content,
+            media_type="application/octet-stream",
+            headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+        )

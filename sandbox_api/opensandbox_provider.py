@@ -1,4 +1,5 @@
 """OpenSandbox adapter for the Sandbox API."""
+
 import asyncio
 import json
 import logging
@@ -43,7 +44,9 @@ def lifecycle_client(connection: ConnectionConfig) -> httpx.AsyncClient:
 
 async def get_policy(connection: ConnectionConfig, instance_id: str) -> dict:
     async with lifecycle_client(connection) as client:
-        response = await client.get(f"sandboxes/{quote(instance_id, safe='')}/networkpolicy")
+        response = await client.get(
+            f"sandboxes/{quote(instance_id, safe='')}/networkpolicy"
+        )
         response.raise_for_status()
         policy = response.json().get("policy")
         if not isinstance(policy, dict):
@@ -51,9 +54,13 @@ async def get_policy(connection: ConnectionConfig, instance_id: str) -> dict:
         return policy
 
 
-async def replace_policy(connection: ConnectionConfig, instance_id: str, policy: dict) -> None:
+async def replace_policy(
+    connection: ConnectionConfig, instance_id: str, policy: dict
+) -> None:
     async with lifecycle_client(connection) as client:
-        response = await client.put(f"sandboxes/{quote(instance_id, safe='')}/networkpolicy", json=policy)
+        response = await client.put(
+            f"sandboxes/{quote(instance_id, safe='')}/networkpolicy", json=policy
+        )
         response.raise_for_status()
 
 
@@ -61,7 +68,9 @@ async def replace_policy(connection: ConnectionConfig, instance_id: str, policy:
 async def open_network(sandbox: Sandbox):
     connection = sandbox.connection_config
     previous = await get_policy(connection, sandbox.id)
-    await replace_policy(connection, sandbox.id, {"defaultAction": "allow", "egress": []})
+    await replace_policy(
+        connection, sandbox.id, {"defaultAction": "allow", "egress": []}
+    )
     try:
         yield
     finally:
@@ -78,7 +87,9 @@ def command_result(result) -> dict:
 
 def endpoint_url(endpoint: str, protocol: str, suffix: str) -> str:
     base = urlsplit(f"{protocol}://{endpoint}")
-    return urlunsplit((base.scheme, base.netloc, base.path.rstrip("/") + suffix, "", ""))
+    return urlunsplit(
+        (base.scheme, base.netloc, base.path.rstrip("/") + suffix, "", "")
+    )
 
 
 def terminal_command(envs: dict[str, str]) -> str:
@@ -90,13 +101,17 @@ def terminal_command(envs: dict[str, str]) -> str:
     return "exec env " + " ".join([*assignments, "bash", "-i"])
 
 
-class OpenSandboxSession:
+class OpenSandboxConnection:
     def __init__(self, sandbox: Sandbox, envs: dict[str, str]):
         self.sandbox = sandbox
         self.envs = envs
 
     async def execute(self, command: str) -> dict:
-        return command_result(await self.sandbox.commands.run(command, opts=RunCommandOpts(envs=self.envs)))
+        return command_result(
+            await self.sandbox.commands.run(
+                command, opts=RunCommandOpts(envs=self.envs)
+            )
+        )
 
     async def read_file(self, path: str) -> AsyncIterator[bytes]:
         async for chunk in await self.sandbox.files.read_bytes_stream(path):
@@ -110,7 +125,9 @@ class OpenSandboxSession:
 
 
 class OpenSandboxTerminal:
-    def __init__(self, sandbox: Sandbox, endpoint, session_id: str, socket, previous: dict):
+    def __init__(
+        self, sandbox: Sandbox, endpoint, session_id: str, socket, previous: dict
+    ):
         self.sandbox = sandbox
         self.endpoint = endpoint
         self.session_id = session_id
@@ -122,7 +139,9 @@ class OpenSandboxTerminal:
         await self.socket.send(b"\x00" + data.encode())
 
     async def resize(self, cols: int, rows: int) -> None:
-        await self.socket.send(json.dumps({"type": "resize", "cols": cols, "rows": rows}))
+        await self.socket.send(
+            json.dumps({"type": "resize", "cols": cols, "rows": rows})
+        )
 
     async def receive(self):
         async for frame in self.socket:
@@ -148,14 +167,22 @@ class OpenSandboxTerminal:
         self.closed = True
         try:
             await self.socket.close()
-            url = endpoint_url(self.endpoint.endpoint, self.sandbox.connection_config.protocol, f"/pty/{quote(self.session_id, safe='')}")
-            async with httpx.AsyncClient(follow_redirects=False, timeout=30, trust_env=False) as client:
+            url = endpoint_url(
+                self.endpoint.endpoint,
+                self.sandbox.connection_config.protocol,
+                f"/pty/{quote(self.session_id, safe='')}",
+            )
+            async with httpx.AsyncClient(
+                follow_redirects=False, timeout=30, trust_env=False
+            ) as client:
                 response = await client.delete(url, headers=self.endpoint.headers)
                 if response.status_code != 404:
                     response.raise_for_status()
         finally:
             try:
-                await replace_policy(self.sandbox.connection_config, self.sandbox.id, self.previous)
+                await replace_policy(
+                    self.sandbox.connection_config, self.sandbox.id, self.previous
+                )
             finally:
                 await self.sandbox.close()
 
@@ -166,14 +193,22 @@ class OpenSandboxProvider:
     async def is_available(self) -> bool:
         return bool(os.environ.get("OPEN_SANDBOX_DOMAIN"))
 
-    async def open(self, instance_id: str | None, envs: dict[str, str], allowed_domains: list[str], init_commands: list[str]):
+    async def open(
+        self,
+        instance_id: str | None,
+        envs: dict[str, str],
+        allowed_domains: list[str],
+        init_commands: list[str],
+    ):
         connection = config()
         created = None
         if instance_id:
             sandbox = await Sandbox.connect(instance_id, connection_config=connection)
         else:
             sandbox = await Sandbox.create(
-                "python:3.12", timeout=None, connection_config=connection,
+                "python:3.12",
+                timeout=None,
+                connection_config=connection,
                 network_policy=NetworkPolicy(defaultAction="deny", egress=[]),
             )
             created = sandbox.id
@@ -181,13 +216,22 @@ class OpenSandboxProvider:
             if created and init_commands:
                 async with open_network(sandbox):
                     for command in init_commands:
-                        result = await sandbox.commands.run(command, opts=RunCommandOpts(envs=envs))
+                        result = await sandbox.commands.run(
+                            command, opts=RunCommandOpts(envs=envs)
+                        )
                         if result.exit_code not in (None, 0):
                             raise ValueError("Sandbox initialization command failed")
-            await replace_policy(connection, sandbox.id, {
-                "defaultAction": "deny",
-                "egress": [{"action": "allow", "target": target} for target in allowed_domains],
-            })
+            await replace_policy(
+                connection,
+                sandbox.id,
+                {
+                    "defaultAction": "deny",
+                    "egress": [
+                        {"action": "allow", "target": target}
+                        for target in allowed_domains
+                    ],
+                },
+            )
         except BaseException:
             try:
                 if created:
@@ -195,13 +239,45 @@ class OpenSandboxProvider:
             finally:
                 await sandbox.close()
             raise
-        return OpenSandboxSession(sandbox, envs), created
+        return OpenSandboxConnection(sandbox, envs), created
 
-    async def open_network_command(self, instance_id: str, envs: dict[str, str], allowed_domains: list[str], command: str) -> dict:
+    async def create(
+        self, envs: dict[str, str], allowed_domains: list[str], init_commands: list[str]
+    ) -> str:
+        connection, instance_id = await self.open(
+            None, envs, allowed_domains, init_commands
+        )
+        try:
+            await connection.close()
+        except BaseException:
+            try:
+                await self.destroy(instance_id)
+            except Exception:
+                logger.error("Failed to remove sandbox after connection cleanup failed")
+            raise
+        return instance_id
+
+    async def configure(self, instance_id: str, allowed_domains: list[str]) -> None:
+        connection, _ = await self.open(instance_id, {}, allowed_domains, [])
+        await connection.close()
+
+    async def connect(self, instance_id: str, envs: dict[str, str]):
+        sandbox = await Sandbox.connect(instance_id, connection_config=config())
+        return OpenSandboxConnection(sandbox, envs)
+
+    async def open_network_command(
+        self,
+        instance_id: str,
+        envs: dict[str, str],
+        allowed_domains: list[str],
+        command: str,
+    ) -> dict:
         sandbox = await Sandbox.connect(instance_id, connection_config=config())
         try:
             async with open_network(sandbox):
-                return command_result(await sandbox.commands.run(command, opts=RunCommandOpts(envs=envs)))
+                return command_result(
+                    await sandbox.commands.run(command, opts=RunCommandOpts(envs=envs))
+                )
         finally:
             await sandbox.close()
 
@@ -212,7 +288,13 @@ class OpenSandboxProvider:
         finally:
             await sandbox.close()
 
-    async def terminal(self, instance_id: str, envs: dict[str, str], allowed_domains: list[str], size: dict):
+    async def terminal(
+        self,
+        instance_id: str,
+        envs: dict[str, str],
+        allowed_domains: list[str],
+        size: dict,
+    ):
         sandbox = await Sandbox.connect(instance_id, connection_config=config())
         connection = sandbox.connection_config
         previous = None
@@ -221,17 +303,31 @@ class OpenSandboxProvider:
         socket = None
         try:
             previous = await get_policy(connection, instance_id)
-            await replace_policy(connection, instance_id, {"defaultAction": "allow", "egress": []})
+            await replace_policy(
+                connection, instance_id, {"defaultAction": "allow", "egress": []}
+            )
             endpoint = await sandbox.get_endpoint(44772)
             url = endpoint_url(endpoint.endpoint, connection.protocol, "/pty")
-            async with httpx.AsyncClient(follow_redirects=False, timeout=30, trust_env=False) as client:
-                response = await client.post(url, headers=endpoint.headers, json={"command": terminal_command(envs)})
+            async with httpx.AsyncClient(
+                follow_redirects=False, timeout=30, trust_env=False
+            ) as client:
+                response = await client.post(
+                    url,
+                    headers=endpoint.headers,
+                    json={"command": terminal_command(envs)},
+                )
                 response.raise_for_status()
                 session_id = response.json().get("session_id")
                 if not isinstance(session_id, str) or not session_id:
                     raise ValueError("Invalid PTY session response")
-            ws_url = endpoint_url(endpoint.endpoint, "wss" if connection.protocol == "https" else "ws", f"/pty/{quote(session_id, safe='')}/ws")
-            socket = await websockets.connect(ws_url, additional_headers=endpoint.headers, open_timeout=15, proxy=None)
+            ws_url = endpoint_url(
+                endpoint.endpoint,
+                "wss" if connection.protocol == "https" else "ws",
+                f"/pty/{quote(session_id, safe='')}/ws",
+            )
+            socket = await websockets.connect(
+                ws_url, additional_headers=endpoint.headers, open_timeout=15, proxy=None
+            )
             async with asyncio.timeout(15):
                 async for message in socket:
                     if isinstance(message, str):
@@ -242,7 +338,9 @@ class OpenSandboxProvider:
                             raise ValueError("PTY connection failed")
                 else:
                     raise ValueError("PTY connection closed before ready")
-            terminal = OpenSandboxTerminal(sandbox, endpoint, session_id, socket, previous)
+            terminal = OpenSandboxTerminal(
+                sandbox, endpoint, session_id, socket, previous
+            )
             await terminal.resize(size["cols"], size["rows"])
             return terminal
         except BaseException:
@@ -250,8 +348,14 @@ class OpenSandboxProvider:
                 await socket.close()
             try:
                 if session_id and endpoint:
-                    url = endpoint_url(endpoint.endpoint, connection.protocol, f"/pty/{quote(session_id, safe='')}")
-                    async with httpx.AsyncClient(follow_redirects=False, timeout=30, trust_env=False) as client:
+                    url = endpoint_url(
+                        endpoint.endpoint,
+                        connection.protocol,
+                        f"/pty/{quote(session_id, safe='')}",
+                    )
+                    async with httpx.AsyncClient(
+                        follow_redirects=False, timeout=30, trust_env=False
+                    ) as client:
                         await client.delete(url, headers=endpoint.headers)
             finally:
                 try:

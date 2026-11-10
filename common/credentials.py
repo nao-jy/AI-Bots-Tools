@@ -3,6 +3,7 @@
 Keep the transport-specific lookup here so individual tools do not need to know
 how credentials are delivered. Never log the returned values.
 """
+
 from typing import Any
 
 from mcp.server.mcpserver import Context

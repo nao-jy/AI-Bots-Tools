@@ -17,13 +17,17 @@ mcp = MCPServer("web-search")
 
 @mcp.custom_route("/context-schema", methods=["GET"])
 async def context_schema(request):
-    return JSONResponse({"type": "object", "properties": {}, "additionalProperties": False})
+    return JSONResponse(
+        {"type": "object", "properties": {}, "additionalProperties": False}
+    )
 
 
 @mcp.tool()
 async def search_web(
     query: Annotated[str, Field(min_length=1, description="Search query")],
-    maxResults: Annotated[int, Field(ge=1, le=10, description="Maximum results to return")] = 5,
+    maxResults: Annotated[
+        int, Field(ge=1, le=10, description="Maximum results to return")
+    ] = 5,
 ) -> dict:
     """Search the web using SearXNG and return titles, URLs and snippets."""
     try:
@@ -35,7 +39,11 @@ async def search_web(
             data = response.json()
         return {
             "results": [
-                {"title": item.get("title", ""), "url": item.get("url", ""), "snippet": item.get("content") or ""}
+                {
+                    "title": item.get("title", ""),
+                    "url": item.get("url", ""),
+                    "snippet": item.get("content") or "",
+                }
                 for item in data.get("results", [])[:maxResults]
             ],
         }

@@ -20,33 +20,72 @@ class FilesystemApiTest(unittest.TestCase):
         self.tmp.cleanup()
 
     def call(self, op, context, **kwargs):
-        return self.client.post("/v1/" + op, json={"context": context, **kwargs}, headers=self.headers)
+        return self.client.post(
+            "/v1/" + op, json={"context": context, **kwargs}, headers=self.headers
+        )
 
     def write(self, context, path, content):
-        return self.client.post("/v1/write", data={"context": json.dumps(context), "path": path}, files={"file": ("file", content, "application/octet-stream")}, headers=self.headers)
+        return self.client.post(
+            "/v1/write",
+            data={"context": json.dumps(context), "path": path},
+            files={"file": ("file", content, "application/octet-stream")},
+            headers=self.headers,
+        )
 
     def test_schema_auth_and_binary_operations(self):
         c, h = self.client, self.headers
         self.assertEqual(c.get("/context-schema").status_code, 401)
         schema = c.get("/context-schema", headers=h).json()
         self.assertEqual(schema["required"], ["service", "config"])
-        self.assertEqual(schema["properties"]["config"]["additionalProperties"]["type"], "string")
-        self.assertTrue(schema["properties"]["config"]["additionalProperties"]["writeOnly"])
+        self.assertEqual(
+            schema["properties"]["config"]["additionalProperties"]["type"], "string"
+        )
+        self.assertTrue(
+            schema["properties"]["config"]["additionalProperties"]["writeOnly"]
+        )
         self.assertEqual(schema["properties"]["service"]["not"], {"const": "memory"})
-        a, b = {"service": "fs", "config": {"root": "a"}}, {"service": "fs", "config": {"root": "b"}}
+        a, b = {"service": "fs", "config": {"root": "a"}}, {
+            "service": "fs",
+            "config": {"root": "b"},
+        }
         self.assertEqual(self.call("read", a, path="dir/file.bin").status_code, 404)
         self.assertEqual(self.write(a, "dir/file.bin", b"\x00\xff").status_code, 204)
         self.assertEqual(self.call("read", a, path="dir/file.bin").content, b"\x00\xff")
         self.assertEqual(self.call("read", b, path="dir/file.bin").status_code, 404)
         entries = self.call("list", a, prefix="dir/f").json()["entries"]
-        self.assertEqual([(e["path"], e["size"]) for e in entries], [("dir/file.bin", 2)])
-        self.assertEqual(self.call("rename", a, **{"from": "dir/file.bin", "to": "dir/new"}).status_code, 204)
+        self.assertEqual(
+            [(e["path"], e["size"]) for e in entries], [("dir/file.bin", 2)]
+        )
+        self.assertEqual(
+            self.call(
+                "rename", a, **{"from": "dir/file.bin", "to": "dir/new"}
+            ).status_code,
+            204,
+        )
         self.assertTrue(self.call("delete", a, path="dir/new").json()["deleted"])
         self.assertFalse(self.call("delete", a, path="dir/new").json()["deleted"])
-        self.assertEqual(c.post("/v1/read", json={"path": "dir/file.bin"}, headers=h).status_code, 400)
-        self.assertEqual(self.call("read", {"service": "memory", "config": {}}, path="x").status_code, 400)
-        self.assertEqual(self.call("read", {"service": "fs", "config": {"root": 1}}, path="x").status_code, 400)
-        self.assertEqual(self.call("read", {"service": "fs", "config": {}, "extra": True}, path="x").status_code, 400)
+        self.assertEqual(
+            c.post("/v1/read", json={"path": "dir/file.bin"}, headers=h).status_code,
+            400,
+        )
+        self.assertEqual(
+            self.call(
+                "read", {"service": "memory", "config": {}}, path="x"
+            ).status_code,
+            400,
+        )
+        self.assertEqual(
+            self.call(
+                "read", {"service": "fs", "config": {"root": 1}}, path="x"
+            ).status_code,
+            400,
+        )
+        self.assertEqual(
+            self.call(
+                "read", {"service": "fs", "config": {}, "extra": True}, path="x"
+            ).status_code,
+            400,
+        )
 
     def test_rejects_escape_and_symlinks_on_each_request(self):
         outside = self.root.parent / (self.root.name + "-outside")
@@ -54,18 +93,33 @@ class FilesystemApiTest(unittest.TestCase):
         self.addCleanup(outside.rmdir)
         os.symlink(outside, self.root / "linkroot")
         for root in ("../outside", "/tmp", "linkroot/sub", "a/../b", "a\\b"):
-            self.assertEqual(self.call("read", {"service": "fs", "config": {"root": root}}, path="x").status_code, 400, root)
+            self.assertEqual(
+                self.call(
+                    "read", {"service": "fs", "config": {"root": root}}, path="x"
+                ).status_code,
+                400,
+                root,
+            )
         a = {"service": "fs", "config": {"root": "a"}}
         self.assertEqual(self.write(a, "safe", b"safe").status_code, 204)
         (outside / "secret").write_text("secret")
         self.addCleanup((outside / "secret").unlink)
         os.symlink(outside / "secret", self.root / "a/link")
         os.symlink(outside, self.root / "a/linkdir")
-        for path in ("../outside", "/outside", "link", "linkdir/secret", "a/../outside", "a\\b"):
+        for path in (
+            "../outside",
+            "/outside",
+            "link",
+            "linkdir/secret",
+            "a/../outside",
+            "a\\b",
+        ):
             self.assertEqual(self.call("read", a, path=path).status_code, 400, path)
             self.assertEqual(self.write(a, path, b"bad").status_code, 400, path)
         self.assertEqual((outside / "secret").read_text(), "secret")
-        self.assertEqual([e["path"] for e in self.call("list", a).json()["entries"]], ["safe"])
+        self.assertEqual(
+            [e["path"] for e in self.call("list", a).json()["entries"]], ["safe"]
+        )
 
 
 if __name__ == "__main__":

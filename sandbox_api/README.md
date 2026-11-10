@@ -2,6 +2,8 @@
 
 bot_managerとOpenSandboxの間に置くHTTPサービス。MCPサーバーではない。サーバーのプロバイダー実装を追加して再デプロイしても、互換性のあるv1 APIを維持する限りbot_managerの変更は不要。現在のプロバイダー名は`OpenSandbox`。
 
+APIサーバーはPythonで実装し、OpenSandboxへの接続には公式Python SDKを使用する。依存関係は`pyproject.toml`で管理し、コンテナイメージのビルド時にインストールする。
+
 ## 認証・設定
 
 すべてのHTTPリクエストとWebSocket接続に`Authorization: Bearer <SANDBOX_API_TOKEN>`が必要。プロセスには`OPEN_SANDBOX_DOMAIN`と`OPEN_SANDBOX_API_KEY`も設定する。API自体はHTTPなので、信頼できるネットワーク上に配置し、必要な環境ではTLS終端とアクセス制御を追加する。APIトークンを持つクライアントはサンドボックスでコマンドを実行できる。

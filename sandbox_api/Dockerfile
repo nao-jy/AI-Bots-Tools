@@ -1,8 +1,11 @@
-FROM node:24-alpine
+FROM ghcr.io/astral-sh/uv:0.9.26 AS uv
+FROM python:3.12-slim
+COPY --from=uv /uv /uvx /bin/
 WORKDIR /app
-COPY package.json package-lock.json ./
-RUN npm ci --omit=dev --ignore-scripts
-COPY server.mjs opensandbox.ts types.ts ./
-USER node
+COPY pyproject.toml ./
+RUN uv sync --no-dev --no-install-project
+COPY server.py opensandbox_provider.py ./
+ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1
+USER 65534:65534
 EXPOSE 8090
-CMD ["node", "server.mjs"]
+CMD ["python", "server.py"]

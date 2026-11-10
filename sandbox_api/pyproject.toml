@@ -1,0 +1,11 @@
+[project]
+name = "bot-sandbox-api"
+version = "1.0.0"
+requires-python = ">=3.11"
+dependencies = [
+    "opensandbox==1.2.0",
+    "starlette>=1.0,<2",
+    "uvicorn[standard]>=0.35,<1",
+    "websockets>=15,<18",
+    "httpx>=0.28,<1",
+]

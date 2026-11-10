@@ -1,0 +1,5 @@
+[project]
+name = "bot-filesystem-api"
+version = "1.0.0"
+requires-python = ">=3.11"
+dependencies = ["opendal==0.47.12", "starlette>=1.0,<2", "uvicorn[standard]>=0.35,<1"]

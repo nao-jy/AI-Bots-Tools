@@ -67,6 +67,16 @@ MCPサーバーのURLは、ホスト上からは`http://localhost:8081/king-of-t
 
 Sandbox APIは共有ネットワーク内の`opensandbox-server:3000`に接続し、APIポートは既定でホストのループバックにのみ公開する。別構成では`SANDBOX_OPEN_SANDBOX_DOMAIN`と`SANDBOX_API_BIND_ADDRESS`を変更できる。APIトークンを持つクライアントはSandbox内でコマンドを実行できるため、公開範囲を制限し、必要に応じてTLSを設定する。E2Bの直接連携はbot_managerから削除済み。
 
+## Filesystem API
+
+`filesystem_api/`はクライアント指定のOpenDALサービスを操作する独立したPython製HTTPサービス。API契約とローカルFSのルート制限は[Filesystem API v1](./filesystem_api/README.md)を参照。bot_managerがメモリと一時ファイルの用途別設定を管理する。
+
+1. bot_toolsの`.env`とbot_managerの環境ファイルに同じ`FILESYSTEM_API_TOKEN`を設定する。
+2. 共有ネットワーク`bot-tools-mcp`を作成済みにする。bot_toolsで `docker compose --profile filesystem -f compose.yaml -f compose.bot-manager.yaml up -d --build filesystem-api` を実行する。
+3. ホスト上のbot_managerには `FILESYSTEM_API_URL=http://localhost:8091` を設定する。本番Composeでは `infra/compose.bot-tools.yaml` が共有ネットワーク上のURLを設定する。
+
+既定のファイルはbot_toolsのDockerボリューム`filesystem-data`に保存される。既存のbot_manager側のローカルデータは自動移行しない。サービスは既定でポートをホストのループバックに公開する。
+
 ## Remote filesとGoogle Drive
 
 MCPサーバーとスキーマのパスは、それぞれ`/remote-files/mcp`と`/remote-files/context-schema`、`/gdrive/mcp`と`/gdrive/context-schema`。ホスト上のbot_managerからは`http://localhost:8081`、共通Dockerネットワークからは`http://bot-tools-mcp`を先頭に付ける。

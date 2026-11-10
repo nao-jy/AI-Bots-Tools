@@ -9,6 +9,10 @@ services:
     networks:
       - default
       - bot-tools
+  filesystem-api:
+    networks:
+      - default
+      - bot-tools
 
 networks:
   bot-tools:

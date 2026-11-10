@@ -59,6 +59,18 @@ services:
       - "host.docker.internal:host-gateway"
     restart: unless-stopped
 
+  filesystem-api:
+    profiles: [filesystem]
+    build: ./filesystem_api
+    environment:
+      FILESYSTEM_API_TOKEN: ${FILESYSTEM_API_TOKEN:-}
+      FILESYSTEM_FS_ROOT: /data
+    ports:
+      - "${FILESYSTEM_API_BIND_ADDRESS:-127.0.0.1}:${FILESYSTEM_API_PORT:-8091}:8091"
+    volumes:
+      - filesystem-data:/data
+    restart: unless-stopped
+
   searxng:
     image: docker.io/searxng/searxng:${SEARXNG_VERSION:-latest}
     environment:
@@ -68,3 +80,6 @@ services:
     volumes:
       - ./web_search/searxng-settings.yml:/etc/searxng/settings.yml:ro
     restart: unless-stopped
+
+volumes:
+  filesystem-data:

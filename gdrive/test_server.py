@@ -33,7 +33,9 @@ class GDriveTest(unittest.IsolatedAsyncioTestCase):
                     response = await c.post("/mcp", headers=headers, json={"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "getGdriveFileHandle", "arguments": {"fileId": "id"}, "_meta": {"bot_manager/context": {}, "bot_manager/oauth": {"accessToken": "secret"}}}})
                 result = response.json()["result"]
                 self.assertFalse(result.get("isError"), result)
-                self.assertEqual(result["structuredContent"]["bot_manager/file"]["base64"], "YWJj")
+                reference = result["structuredContent"]["bot_manager/file"]["url"]
+                self.assertNotIn("YWJj", response.text)
+                self.assertEqual((await c.get("/" + reference)).content, b"abc")
                 self.assertNotIn("secret", response.text)
                 self.assertEqual(seen, ["Bearer secret", "Bearer secret"])
 
@@ -58,7 +60,11 @@ class GDriveTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(search["nextPageToken"], "next")
             self.assertEqual(search["files"][0]["id"], "id")
             result = await server.get_gdrive_file_handle(context("two"), "id")
-            self.assertEqual(result["bot_manager/file"], {"filename": "Doc.md", "mimeType": "text/markdown", "base64": "IyB0ZXh0"})
+            file = result["bot_manager/file"]
+            self.assertEqual(file["filename"], "Doc.md")
+            self.assertEqual(file["mimeType"], "text/markdown")
+            stored = await server.file_store.serve(SimpleNamespace(path_params={"file_id": file["url"].split("/")[-1]}))
+            self.assertEqual(stored.body, b"# text")
             with patch.object(server, "MAX_FILE_BYTES", 3):
                 self.assertIn("exceeds", (await server.get_gdrive_file_handle(context("two"), "id"))["error"])
             self.assertFalse((await server.gdrive_file_exists(context("two"), "missing"))["exists"])

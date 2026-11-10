@@ -1,5 +1,4 @@
 """Read-only OpenDAL MCP server."""
-import base64
 import mimetypes
 import os
 from typing import Annotated, Any
@@ -9,12 +8,14 @@ import httpx
 import opendal
 from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
-from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from starlette.responses import JSONResponse
+from common.file_store import FileStore, run_file_server
 from common.credentials import get_oauth_access_token, get_tool_context, require_oauth_access_token
 
 mcp = MCPServer("remote-files")
+file_store = FileStore()
+mcp.custom_route("/files/{file_id}", methods=["GET"])(file_store.serve)
 MAX_FILE_BYTES = 10 * 1024 * 1024
 
 class ConfigEntry(BaseModel):
@@ -111,7 +112,7 @@ async def get_remote_file_handle(ctx: Context, path: Annotated[str, Field(min_le
         filename = path.rstrip('/').split('/')[-1]
         if meta.content_type and meta.content_type.startswith(("application/vnd.google-apps.", "application/vnd.google-gemini.")):
             filename, mime, data = await export_google_file(ctx, path, meta.content_type, filename)
-            return {**metadata(meta), "bot_manager/file": {"filename": filename, "mimeType": mime, "base64": base64.b64encode(data).decode("ascii")}}
+            return {**metadata(meta), "bot_manager/file": {"filename": filename, "mimeType": mime, "url": file_store.add(data)}}
         f = await op.open(path, "rb")
         try:
             chunks, size = [], 0
@@ -125,11 +126,11 @@ async def get_remote_file_handle(ctx: Context, path: Annotated[str, Field(min_le
                 chunks.append(chunk)
         finally:
             await f.close()
-        return {**metadata(meta), "bot_manager/file": {"filename": filename, "mimeType": meta.content_type or mimetypes.guess_type(filename)[0] or "application/octet-stream", "base64": base64.b64encode(b"".join(chunks)).decode("ascii")}}
+        return {**metadata(meta), "bot_manager/file": {"filename": filename, "mimeType": meta.content_type or mimetypes.guess_type(filename)[0] or "application/octet-stream", "url": file_store.add(b"".join(chunks))}}
     except ValueError as exc:
         return {"error": str(exc)}
     except Exception:
         return {"error": "Could not read remote file."}
 
 if __name__ == "__main__":
-    mcp.run(transport="streamable-http", host="0.0.0.0", port=8002, streamable_http_path="/mcp", transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=True, allowed_hosts=["localhost:8002"], allowed_origins=[os.environ.get("MCP_ALLOWED_ORIGIN", "http://localhost:8081")]))
+    run_file_server(mcp, 8002)

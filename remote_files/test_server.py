@@ -28,7 +28,10 @@ class RemoteFilesTest(unittest.IsolatedAsyncioTestCase):
                     response = await client.post("/mcp", headers=headers, json={"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "getRemoteFileHandle", "arguments": {"path": "hello.txt"}, "_meta": {"bot_manager/context": {"service": "fs", "configuration": [{"key": "root", "value": root}]}}}})
                     result = response.json()["result"]
                     self.assertFalse(result.get("isError"), result)
-                    self.assertEqual(result["structuredContent"]["bot_manager/file"]["base64"], "aGVsbG8=")
+                    reference = result["structuredContent"]["bot_manager/file"]["url"]
+                    self.assertNotIn("aGVsbG8=", response.text)
+                    self.assertEqual((await client.get("/" + reference)).content, b"hello")
+                    self.assertEqual((await client.get("/" + reference)).content, b"hello")
 
     async def test_real_opendal_filesystem_and_file_payload(self):
         with tempfile.TemporaryDirectory() as root:
@@ -39,7 +42,9 @@ class RemoteFilesTest(unittest.IsolatedAsyncioTestCase):
             self.assertTrue((await server.remote_file_exists(ctx, "hello.txt"))["exists"])
             self.assertEqual((await server.get_remote_file_metadata(ctx, "hello.txt"))["contentLength"], "5")
             data = await server.get_remote_file_handle(ctx, "hello.txt")
-            self.assertEqual(data["bot_manager/file"]["base64"], "aGVsbG8=")
+            file_id = data["bot_manager/file"]["url"].split("/")[-1]
+            stored = await server.file_store.serve(SimpleNamespace(path_params={"file_id": file_id}))
+            self.assertEqual(stored.body, b"hello")
             self.assertEqual(data["bot_manager/file"]["filename"], "hello.txt")
             with patch.object(server, "MAX_FILE_BYTES", 3):
                 self.assertIn("exceeds", (await server.get_remote_file_handle(ctx, "hello.txt"))["error"])

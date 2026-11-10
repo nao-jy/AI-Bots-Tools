@@ -1,5 +1,4 @@
 """Google Drive read-only MCP tools."""
-import base64
 import logging
 import mimetypes
 import os
@@ -9,12 +8,14 @@ from urllib.parse import quote
 import httpx
 from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
-from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import Field
 from starlette.responses import JSONResponse
+from common.file_store import FileStore, run_file_server
 from common.credentials import require_oauth_access_token
 
 mcp = MCPServer("gdrive")
+file_store = FileStore()
+mcp.custom_route("/files/{file_id}", methods=["GET"])(file_store.serve)
 logging.getLogger("httpx").setLevel(logging.WARNING)
 BASE = "https://www.googleapis.com/drive/v3"
 FIELDS = "id,name,mimeType,size,modifiedTime,createdTime,md5Checksum,webViewLink,description,parents,trashed"
@@ -177,9 +178,9 @@ async def get_gdrive_file_handle(ctx: Context, fileId: NonEmpty) -> dict[str, An
                     if size > MAX_FILE_BYTES:
                         return {"error": "File exceeds 10 MiB."}
                     chunks.append(chunk)
-        return {**serialize(meta), "bot_manager/file": {"filename": name, "mimeType": mime, "base64": base64.b64encode(b"".join(chunks)).decode("ascii")}}
+        return {**serialize(meta), "bot_manager/file": {"filename": name, "mimeType": mime, "url": file_store.add(b"".join(chunks))}}
     except (ValueError, httpx.HTTPError) as exc:
         return error(exc)
 
 if __name__ == "__main__":
-    mcp.run(transport="streamable-http", host="0.0.0.0", port=8004, streamable_http_path="/mcp", transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=True, allowed_hosts=["localhost:8004"], allowed_origins=[os.environ.get("MCP_ALLOWED_ORIGIN", "http://localhost:8081")]))
+    run_file_server(mcp, 8004)

@@ -1,8 +1,14 @@
 # Filesystem API v1
 
-任意のOpenDALサービスを操作する独立したPython製HTTPサービス。クライアントがサービス名と設定を渡してファイルシステムを開き、取得したセッションに対して読み書きする。用途やパスの割り当てはクライアントが決める。
+OpenDALサービスを操作する独立したPython製HTTPサービス。用途やパスの割り当てはクライアントが決め、操作のたびにファイルシステムのコンテキストを送る。セッションは使わない。
 
-すべてのリクエストに `Authorization: Bearer <FILESYSTEM_API_TOKEN>` が必要。設定には外部ストレージの認証情報を含められるため、信頼できるネットワークに置き、必要に応じてTLSとアクセス制御を設定する。トークンを持つクライアントは指定したサービスを操作できる。
+すべてのリクエストに `Authorization: Bearer <FILESYSTEM_API_TOKEN>` が必要。コンテキストには外部ストレージの認証情報を含められるため、信頼できるネットワークに置き、必要に応じてTLSとアクセス制御を設定する。トークンを持つクライアントは指定したサービスを操作できる。
+
+## コンテキスト
+
+`GET /context-schema`はコンテキストのJSON Schemaを返す。各操作には`{"service":"fs", "config":{"root":"example"}}`のようなオブジェクトを渡す。`service`はOpenDALサービス名、`config`はそのサービスの設定を表す文字列のマップ。URLには設定を含めない。
+
+OpenDALの`memory`サービスはインスタンスごとにデータを保持するため、操作ごとにインスタンスを生成するこのAPIでは利用できない。`fs`、S3などの永続バックエンドを使う。
 
 ## ローカルFSの制限
 
@@ -10,15 +16,12 @@
 
 ## HTTP契約
 
-`POST /v1/filesystems`に`{service: string, config: {string: string}}`を渡し、`{sessionId}`を受け取る。設定はリクエストボディに指定し、URLには含めない。以降のパスの`{id}`はセッションIDを示す。操作対象のパスは設定されたルートからの相対パスで、`..`は使えない。エラー応答はJSONの`error`を返す。
+操作対象のパスは設定されたルートからの相対パスで、`..`は使えない。各操作はPOSTで、書き込み以外のボディは`application/json`。書き込みは`multipart/form-data`で`context`（JSON文字列）、`path`（文字列）、`file`（バイナリ）を送る。エラー応答はJSONの`error`を返す。
 
-| メソッド・パス | 操作 |
+| パス | ボディと操作 |
 | --- | --- |
-| `GET /v1/filesystems/{id}/file?path=...` | バイナリ取得。存在しない場合は404。 |
-| `PUT /v1/filesystems/{id}/file?path=...` | リクエストボディのバイト列を書き込む。 |
-| `DELETE /v1/filesystems/{id}/file?path=...` | `{deleted: boolean}`を返す。 |
-| `GET /v1/filesystems/{id}/list?prefix=...` | 一致するファイルの`{entries:[{path,size,updatedAt}]}`を返す。 |
-| `POST /v1/filesystems/{id}/rename` | `{from,to}`でファイルを移動する。 |
-| `DELETE /v1/filesystems/{id}` | セッションを解放する。保存データは削除しない。 |
-
-永続バックエンドのセッションは1時間使用されないと期限切れになる。存在しないセッションへの応答は404で`X-Filesystem-Session: missing`ヘッダーを付ける。サービス再起動後もセッションは失われるので、クライアントは再作成する。`memory`バックエンドは明示的に解放されるかサービスが停止するまで保持され、再起動後のデータは失われる。
+| `/v1/read` | `{context,path}`。バイナリ取得。存在しない場合は404。 |
+| `/v1/write` | 上記multipartでバイト列を書き込む。 |
+| `/v1/delete` | `{context,path}`。`{deleted: boolean}`を返す。 |
+| `/v1/list` | `{context,prefix}`。一致するファイルの`{entries:[{path,size,updatedAt}]}`を返す。 |
+| `/v1/rename` | `{context,from,to}`でファイルを移動する。 |

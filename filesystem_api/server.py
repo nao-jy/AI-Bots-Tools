@@ -2,16 +2,17 @@ import hmac
 import json
 import logging
 import os
-import secrets
-import time
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Annotated
 
 import opendal
 import uvicorn
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from starlette.applications import Starlette
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
+from starlette.datastructures import UploadFile
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
@@ -71,37 +72,32 @@ class Storage:
         return result
 
 
-def create_app(token=None, fs_root=None, now=time.monotonic):
+class FilesystemContext(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    service: str = Field(min_length=1, title="OpenDAL service", json_schema_extra={"not": {"const": "memory"}})
+    config: dict[str, Annotated[str, Field(json_schema_extra={"writeOnly": True})]] = Field(title="OpenDAL configuration")
+
+    @field_validator("service")
+    @classmethod
+    def reject_memory_backend(cls, service: str) -> str:
+        # Each operation creates a new operator, so memory writes would be lost.
+        if service == "memory":
+            raise ValueError("The memory backend cannot be used with stateless operations")
+        return service
+
+
+def create_app(token=None, fs_root=None):
     if not token:
         raise ValueError("FILESYSTEM_API_TOKEN is required")
     allowed_root = Path(fs_root or os.getenv("FILESYSTEM_FS_ROOT", "/data")).resolve()
     allowed_root.mkdir(parents=True, exist_ok=True)
-    # Keep in-memory operators until explicitly closed or the service stops.
-    sessions = {}
 
-    def clean_sessions():
-        cutoff = now() - 3600
-        for key, (_, used, service) in list(sessions.items()):
-            if service != "memory" and used < cutoff:
-                del sessions[key]
-
-    def storage(request):
-        clean_sessions()
-        key = request.path_params["session_id"]
-        if key not in sessions:
-            return None
-        store, _, service = sessions[key]
-        sessions[key] = (store, now(), service)
-        return store
-
-    async def create_filesystem(request: Request):
-        data = await request.json()
-        if not isinstance(data, dict) or not isinstance(data.get("service"), str) or not data["service"] or not isinstance(data.get("config"), dict):
-            raise ValueError("Invalid filesystem configuration")
-        config = data["config"].copy()
-        if not all(isinstance(k, str) and isinstance(v, str) for k, v in config.items()):
-            raise ValueError("Invalid filesystem configuration")
-        if data["service"] == "fs":
+    def storage(context):
+        validated = FilesystemContext.model_validate(context)
+        service = validated.service
+        config = validated.config.copy()
+        if service == "fs":
             relative = config.get("root", "")
             if relative.startswith("/") or "\\" in relative or "\0" in relative or any(p in (".", "..") for p in relative.split("/")):
                 raise ValueError("Invalid filesystem root")
@@ -112,48 +108,46 @@ def create_app(token=None, fs_root=None, now=time.monotonic):
                     raise ValueError("symlinks are not allowed")
             root.mkdir(parents=True, exist_ok=True)
             config["root"] = str(root)
-        clean_sessions()
-        key = secrets.token_urlsafe(32)
-        sessions[key] = (Storage(data["service"], config), now(), data["service"])
-        return JSONResponse({"sessionId": key}, status_code=201)
+        return Storage(service, config)
 
-    def missing_session():
-        return JSONResponse({"error": "Filesystem session not found"}, status_code=404, headers={"X-Filesystem-Session": "missing"})
+    async def context_schema(request):
+        return JSONResponse(FilesystemContext.model_json_schema())
 
-    async def file(request: Request):
-        store = storage(request)
-        if store is None:
-            return missing_session()
-        path = request.query_params.get("path")
-        if request.method == "GET":
-            data = await store.read(path)
-            return Response(data, media_type="application/octet-stream") if data is not None else Response(status_code=404)
-        if request.method == "PUT":
-            await store.write(path, await request.body())
-            return Response(status_code=204)
-        return JSONResponse({"deleted": await store.delete(path)})
-
-    async def listing(request: Request):
-        store = storage(request)
-        if store is None:
-            return missing_session()
-        return JSONResponse({"entries": await store.list(request.query_params.get("prefix", ""))})
-
-    async def rename(request: Request):
-        store = storage(request)
-        if store is None:
-            return missing_session()
+    async def body(request):
         data = await request.json()
         if not isinstance(data, dict):
             raise ValueError("Invalid request")
-        await store.rename(data.get("from"), data.get("to"))
+        return data
+
+    async def read(request: Request):
+        data = await body(request)
+        result = await storage(data.get("context")).read(data.get("path"))
+        return Response(result, media_type="application/octet-stream") if result is not None else Response(status_code=404)
+
+    async def write(request: Request):
+        async with request.form(max_files=1, max_fields=2, max_part_size=1024 * 1024) as form:
+            context = json.loads(form.get("context", ""))
+            path = form.get("path")
+            file = form.get("file")
+            if not isinstance(file, UploadFile):
+                raise ValueError("Invalid file")
+            await storage(context).write(path, await file.read())
         return Response(status_code=204)
 
-    async def close(request: Request):
-        sessions.pop(request.path_params["session_id"], None)
+    async def delete(request: Request):
+        data = await body(request)
+        return JSONResponse({"deleted": await storage(data.get("context")).delete(data.get("path"))})
+
+    async def listing(request: Request):
+        data = await body(request)
+        return JSONResponse({"entries": await storage(data.get("context")).list(data.get("prefix", ""))})
+
+    async def rename(request: Request):
+        data = await body(request)
+        await storage(data.get("context")).rename(data.get("from"), data.get("to"))
         return Response(status_code=204)
 
-    app = Starlette(routes=[Route("/v1/filesystems", create_filesystem, methods=["POST"]), Route("/v1/filesystems/{session_id}", close, methods=["DELETE"]), Route("/v1/filesystems/{session_id}/file", file, methods=["GET", "PUT", "DELETE"]), Route("/v1/filesystems/{session_id}/list", listing), Route("/v1/filesystems/{session_id}/rename", rename, methods=["POST"])])
+    app = Starlette(routes=[Route("/context-schema", context_schema), Route("/v1/read", read, methods=["POST"]), Route("/v1/write", write, methods=["POST"]), Route("/v1/delete", delete, methods=["POST"]), Route("/v1/list", listing, methods=["POST"]), Route("/v1/rename", rename, methods=["POST"])])
 
     async def auth_errors(request, call_next):
         header = request.headers.get("authorization", "")
@@ -162,7 +156,7 @@ def create_app(token=None, fs_root=None, now=time.monotonic):
         try:
             return await call_next(request)
         except (ValueError, json.JSONDecodeError):
-            return JSONResponse({"error": "Invalid request"}, status_code=400)
+            return JSONResponse({"error": "Invalid request or filesystem context"}, status_code=400)
         except Exception:
             logger.error("Filesystem API operation failed")
             return JSONResponse({"error": "Filesystem operation failed"}, status_code=500)

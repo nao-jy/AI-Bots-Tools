@@ -2,4 +2,4 @@
 name = "bot-filesystem-api"
 version = "1.0.0"
 requires-python = ">=3.11"
-dependencies = ["opendal==0.47.12", "starlette>=1.0,<2", "uvicorn[standard]>=0.35,<1"]
+dependencies = ["opendal==0.47.12", "pydantic>=2,<3", "starlette>=1.0,<2", "python-multipart>=0.0.20,<1", "uvicorn[standard]>=0.35,<1"]

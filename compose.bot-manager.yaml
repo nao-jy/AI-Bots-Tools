@@ -1,0 +1,12 @@
+services:
+  nginx:
+    networks:
+      default:
+      bot-tools:
+        aliases:
+          - bot-tools-mcp
+
+networks:
+  bot-tools:
+    name: bot-tools-mcp
+    external: true

@@ -2,20 +2,27 @@ services:
   nginx:
     image: nginx:1.27-alpine
     ports:
-      - "${MCP_BIND_ADDRESS:-127.0.0.1}:${MCP_PORT:-8080}:80"
+      - "${MCP_BIND_ADDRESS:-127.0.0.1}:${MCP_PORT:-8081}:80"
     volumes:
       - ./nginx/mcp.conf:/etc/nginx/conf.d/default.conf:ro
     depends_on:
       - web-search-mcp
+      - king-of-time-mcp
     restart: unless-stopped
 
   web-search-mcp:
     build: ./web_search
     environment:
       SEARXNG_URL: http://searxng:8080
-      MCP_ALLOWED_ORIGIN: ${MCP_ALLOWED_ORIGIN:-http://localhost:8080}
+      MCP_ALLOWED_ORIGIN: ${MCP_ALLOWED_ORIGIN:-http://localhost:8081}
     depends_on:
       - searxng
+    restart: unless-stopped
+
+  king-of-time-mcp:
+    build: ./king_of_time
+    environment:
+      MCP_ALLOWED_ORIGIN: ${MCP_ALLOWED_ORIGIN:-http://localhost:8081}
     restart: unless-stopped
 
   searxng:

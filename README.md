@@ -45,11 +45,11 @@ bot_managerの組み込みWeb検索は削除済み。引き続き検索を使う
 
 ## King of Time
 
-MCPサーバーのURLは、ホスト上からは`http://localhost:8081/king-of-time/mcp`、上記の共通ネットワーク内からは`http://bot-tools-mcp/king-of-time/mcp`。bot_managerのMCPサーバー登録画面の「ツールのコンテキスト（JSON）」に`{"apiKey":"<King of Time APIキー>"}`を設定する。bot_managerはコンテキストを暗号化して保存し、各ツール呼び出しの`params._meta["bot_manager/context"]`で送る。異なるAPIキーを使う場合は、それぞれ別のMCPサーバーとして登録する。
+MCPサーバーのURLは、ホスト上からは`http://localhost:8081/king-of-time/mcp`、上記の共通ネットワーク内からは`http://bot-tools-mcp/king-of-time/mcp`。MCPサーバー登録画面のコンテキストスキーマURLには、対応する`http://localhost:8081/king-of-time/context-schema`または`http://bot-tools-mcp/king-of-time/context-schema`を設定する。ボットの編集画面でMCPサーバーを追加し、表示されたフォームにKing of TimeのAPIキーを入力する。APIキーはボットとMCPの接続ごとに暗号化して保存され、各ツール呼び出しの`params._meta["bot_manager/context"]`で送られる。
 
-各サーバーの`/context-schema`は、コンテキスト用のJSON Schemaを返す（例: `http://localhost:8081/king-of-time/context-schema`）。bot_managerはコンテキストが設定されたサーバーを保存するときにこのスキーマを取得し、入力を検証する。Web検索のスキーマは空のオブジェクトを定義する。これらのエンドポイントと`bot_manager/context`は、このプロジェクト独自のMCP拡張。
+各サーバーの`/context-schema`は、コンテキスト用のJSON Schemaを返す。bot_managerはボットの設定画面でスキーマを取得し、接続を保存するときに入力を検証する。Web検索のスキーマは空のオブジェクトを定義する。これらのエンドポイントと`bot_manager/context`は、このプロジェクト独自のMCP拡張。
 
-従業員検索、日別勤怠、日別打刻、月別勤怠、日別スケジュール、休暇区分の6ツールを提供する。従業員検索で`employeeKey`を確認してから対象月の情報を取得する。bot_managerの組み込みKing of Timeツールは削除済み。既存の設定は自動移行されないため、MCPサーバーを登録し、APIキーと各ボットへの関連付けを設定する。不要になった旧ToolSet設定はボットの編集画面から削除できる。
+従業員検索、日別勤怠、日別打刻、月別勤怠、日別スケジュール、休暇区分の6ツールを提供する。従業員検索で`employeeKey`を確認してから対象月の情報を取得する。
 
 この構成ではMCPエンドポイント自体の利用者認証は行わず、受け取ったAPIキーをKing of Timeへ渡す。共通ネットワークに参加できる相手を信頼できる範囲に限定すること。通信経路にAPIキーと勤怠情報が流れるため、別ホスト間や信頼できないネットワークではTLSとアクセス制御を設定する。
 

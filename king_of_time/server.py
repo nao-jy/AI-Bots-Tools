@@ -12,6 +12,7 @@ from mcp.server.mcpserver import Context
 from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from starlette.responses import JSONResponse
+from common.credentials import get_tool_context
 
 API_BASE_URL = "https://api.kingtime.jp/v1.0"
 ALLOWED_ORIGIN = os.environ.get("MCP_ALLOWED_ORIGIN", "http://localhost:8081")
@@ -35,11 +36,10 @@ async def context_schema(request):
 
 
 def _authorization(ctx: Context) -> str:
-    meta = ctx.request_context.meta or {}
     try:
-        context = ToolContext.model_validate(meta.get("bot_manager/context"))
+        context = ToolContext.model_validate(get_tool_context(ctx))
     except ValidationError:
-        raise ValueError("Valid King of Time context is required in _meta['bot_manager/context'].") from None
+        raise ValueError("Valid King of Time context is required.") from None
     if not context.apiKey.strip():
         raise ValueError("King of Time API key must not be empty.")
     return f"Bearer {context.apiKey.strip()}"

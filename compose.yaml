@@ -8,6 +8,8 @@ services:
     depends_on:
       - web-search-mcp
       - king-of-time-mcp
+      - remote-files-mcp
+      - gdrive-mcp
     restart: unless-stopped
 
   web-search-mcp:
@@ -20,7 +22,25 @@ services:
     restart: unless-stopped
 
   king-of-time-mcp:
-    build: ./king_of_time
+    build:
+      context: .
+      dockerfile: king_of_time/Dockerfile
+    environment:
+      MCP_ALLOWED_ORIGIN: ${MCP_ALLOWED_ORIGIN:-http://localhost:8081}
+    restart: unless-stopped
+
+  remote-files-mcp:
+    build:
+      context: .
+      dockerfile: remote_files/Dockerfile
+    environment:
+      MCP_ALLOWED_ORIGIN: ${MCP_ALLOWED_ORIGIN:-http://localhost:8081}
+    restart: unless-stopped
+
+  gdrive-mcp:
+    build:
+      context: .
+      dockerfile: gdrive/Dockerfile
     environment:
       MCP_ALLOWED_ORIGIN: ${MCP_ALLOWED_ORIGIN:-http://localhost:8081}
     restart: unless-stopped

@@ -1,0 +1,15 @@
+**
+!common/
+!common/*.py
+!gdrive/
+!gdrive/Dockerfile
+!gdrive/pyproject.toml
+!gdrive/server.py
+!king_of_time/
+!king_of_time/Dockerfile
+!king_of_time/pyproject.toml
+!king_of_time/server.py
+!remote_files/
+!remote_files/Dockerfile
+!remote_files/pyproject.toml
+!remote_files/server.py

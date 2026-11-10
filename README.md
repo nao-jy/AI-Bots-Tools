@@ -6,14 +6,16 @@
 MCPクライアント
   └─ https://<FQDN>/web-search/mcp   ─┐
   └─ https://<FQDN>/remote-files/mcp ├─ リバースプロキシ ─ 各MCPサーバー
-  └─ https://<FQDN>/king-of-time/mcp ─┘
+  └─ https://<FQDN>/king-of-time/mcp │
+  └─ https://<FQDN>/gdrive/mcp       ─┘
 ```
 
 | フォルダ | 公開パス | 内部ポート | 状態 |
 | --- | --- | --- | --- |
 | `web_search/` | `/web-search/mcp` | 8001 | 実装済み |
-| `remote_files/` | `/remote-files/mcp` | 8002 | 予定 |
+| `remote_files/` | `/remote-files/mcp` | 8002 | 実装済み |
 | `king_of_time/` | `/king-of-time/mcp` | 8003 | 実装済み |
+| `gdrive/` | `/gdrive/mcp` | 8004 | 実装済み |
 
 クライアントには、利用するツールごとに対応するURLを登録する。一つのFQDNにまとめても、すべてのツールが一つのMCPエンドポイントに統合されるわけではない。検索MCPは`search_web`を提供する。引数は`query`と、任意の`maxResults`（1〜10、既定5）で、結果の各要素には`title`、`url`、`snippet`が含まれる。検索に失敗した場合は`error`を返す。
 
@@ -53,6 +55,16 @@ MCPサーバーのURLは、ホスト上からは`http://localhost:8081/king-of-t
 
 この構成ではMCPエンドポイント自体の利用者認証は行わず、受け取ったAPIキーをKing of Timeへ渡す。共通ネットワークに参加できる相手を信頼できる範囲に限定すること。通信経路にAPIキーと勤怠情報が流れるため、別ホスト間や信頼できないネットワークではTLSとアクセス制御を設定する。
 
+## Remote filesとGoogle Drive
+
+MCPサーバーとスキーマのパスは、それぞれ`/remote-files/mcp`と`/remote-files/context-schema`、`/gdrive/mcp`と`/gdrive/context-schema`。ホスト上のbot_managerからは`http://localhost:8081`、共通Dockerネットワークからは`http://bot-tools-mcp`を先頭に付ける。
+
+Remote filesには、ボットとMCPの接続設定でOpenDALの`service`と`configuration`（キー・値の配列）を指定する。ローカルファイルシステムを使う場合のパスはMCPコンテナ内のパスであり、必要なディレクトリは別途ボリュームとしてマウントする。Google DriveはMCPサーバーへの接続時にGoogle OAuthの認証情報またはスレッド認証を選択する。Google OAuthには読み取りに必要な`https://www.googleapis.com/auth/drive.readonly`などのスコープを設定する。Remote filesの接続でも、OpenDALのバックエンドに必要な場合は同様にOAuthを選択できる。
+
+Google OAuthトークンはbot_managerが取得・更新し、`_meta["bot_manager/oauth"].accessToken`に入れて対象MCPサーバーへ送る。サーバーはトークンをGoogle Driveなどの接続先へ渡す。これは閉じたネットワーク向けの独自拡張であり、MCP標準のサーバー認証ではない。MCP側で接続元を認証していないため、ネットワーク参加者を信頼できる範囲に限定すること。OAuthトークンとファイル内容を含む通信には、環境に応じてTLSを設定する。
+
+ファイルの取得では最大10 MiBのデータをMCP経由で返し、bot_managerが実行中のファイルハンドルに変換する。このハンドルを既存のファイル解析やチャット添付に利用できる。Google Workspaceのファイルは利用可能な形式へエクスポートする。
+
 ## 社内から利用する場合
 
 ホストの社内向けアドレスを`MCP_BIND_ADDRESS`に指定し、必要に応じて`MCP_PORT`を変更する。社内DNSのFQDNをそのアドレスに向け、ブラウザから利用する場合は`MCP_ALLOWED_ORIGIN`にクライアントのページのオリジンを指定する。Originはスキーム・ホスト・ポートまで一致させる。
@@ -66,6 +78,7 @@ MCPサーバーのURLは、ホスト上からは`http://localhost:8081/king-of-t
 - コンテナ間の内部ネットワークで各サーバーに接続し、各サーバーのポートを外部公開しない。ポートをホストにも公開する場合は、必要に応じてループバックに限定する。
 - 公開するFQDNに合わせてHostおよびOriginの検証を設定する。HTTPSと認証・アクセス制御は公開範囲と利用するクライアントに合わせて決める。
 - 認証情報は環境変数などで渡し、リポジトリに保存しない。
+- MCPサーバー側のコンテキストとOAuthトークンの取得は`common/credentials.py`に集約する。現在はリクエストの`_meta`から取得し、呼び出しごとに読み取る。bot_manager側の認証情報の解決とOAuthメタデータの生成は`app/.server/features/mcp-credentials.ts`に集約している。
 
 ## 実装前に決めること
 

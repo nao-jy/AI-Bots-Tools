@@ -93,7 +93,6 @@ services:
     networks:
       - default
       - egress
-    profiles: [filesystem]
     build: ./filesystem_api
     environment:
       FILESYSTEM_API_TOKEN: ${FILESYSTEM_API_TOKEN:-}

@@ -87,6 +87,34 @@ class FilesystemApiTest(unittest.TestCase):
             400,
         )
 
+    def test_directory_lists_immediate_entries_including_empty_folders(self):
+        context = {"service": "fs", "config": {"root": "a"}}
+        self.assertEqual(self.write(context, "parent/inner/file.txt", b"hello").status_code, 204)
+        self.assertEqual(self.write(context, "parent/file.bin", b"x").status_code, 204)
+        (self.root / "a" / "parent" / "empty").mkdir()
+        recursive = self.call("list", context, prefix="parent/")
+        self.assertEqual(recursive.status_code, 200, recursive.text)
+        self.assertEqual(
+            {entry["path"] for entry in recursive.json()["entries"]},
+            {"parent/file.bin", "parent/inner/file.txt"},
+        )
+        self.assertTrue(all(set(entry) == {"path", "size", "updatedAt"} for entry in recursive.json()["entries"]))
+        self.assertEqual(
+            self.call("list", context, prefix="parent/", mode="recursive").json(),
+            recursive.json(),
+        )
+        root_listing = self.call("list", context, prefix="", mode="directory")
+        self.assertEqual(root_listing.status_code, 200, root_listing.text)
+        self.assertIn(("parent/", "directory"), {(e["path"], e["type"]) for e in root_listing.json()["entries"]})
+        listing = self.call("list", context, prefix="parent/", mode="directory")
+        self.assertEqual(listing.status_code, 200, listing.text)
+        self.assertEqual({(e["path"], e["type"]) for e in listing.json()["entries"]}, {
+            ("parent/empty/", "directory"), ("parent/inner/", "directory"), ("parent/file.bin", "file")
+        })
+        self.assertEqual(self.call("list", context, prefix="parent", mode="directory").status_code, 400)
+        self.assertEqual(self.call("list", context, prefix="../", mode="directory").status_code, 400)
+        self.assertEqual(self.call("list", context, mode="invalid").status_code, 400)
+
     def test_rejects_escape_and_symlinks_on_each_request(self):
         outside = self.root.parent / (self.root.name + "-outside")
         outside.mkdir()
@@ -117,6 +145,10 @@ class FilesystemApiTest(unittest.TestCase):
             self.assertEqual(self.call("read", a, path=path).status_code, 400, path)
             self.assertEqual(self.write(a, path, b"bad").status_code, 400, path)
         self.assertEqual((outside / "secret").read_text(), "secret")
+        self.assertEqual(self.call("list", a, prefix="linkdir/", mode="directory").status_code, 400)
+        self.assertEqual(
+            [e["path"] for e in self.call("list", a, prefix="", mode="directory").json()["entries"]], ["safe"]
+        )
         self.assertEqual(
             [e["path"] for e in self.call("list", a).json()["entries"]], ["safe"]
         )

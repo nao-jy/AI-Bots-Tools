@@ -23,5 +23,5 @@ OpenDALの`memory`サービスはインスタンスごとにデータを保持�
 | `/v1/read` | `{context,path}`。バイナリ取得。存在しない場合は404。 |
 | `/v1/write` | 上記multipartでバイト列を書き込む。 |
 | `/v1/delete` | `{context,path}`。`{deleted: boolean}`を返す。 |
-| `/v1/list` | `{context,prefix}`。一致するファイルの`{entries:[{path,size,updatedAt}]}`を返す。 |
+| `/v1/list` | `{context,prefix,mode?}`。省略時または `mode: "recursive"` は `prefix` に一致するファイルを再帰的に `{entries:[{path,size,updatedAt}]}` で返す。`mode: "directory"` は `prefix` が示すディレクトリの直下のファイルとディレクトリを `{entries:[{path,type,size,updatedAt}]}` で返す。`prefix` はルートでは空文字、それ以外は `/` で終わる相対パス。`type` は `file` または `directory`。ディレクトリの `size` と、日時を取得できない場合の `updatedAt` は `null`。 |
 | `/v1/rename` | `{context,from,to}`でファイルを移動する。 |

@@ -93,6 +93,34 @@ class Storage:
             )
         return result
 
+    async def list_directory(self, path):
+        path = self.path(path, empty=True)
+        if path and not path.endswith("/"):
+            raise ValueError("Invalid directory path")
+        entries = await self.operator.list(path, recursive=False)
+        result = []
+        async for entry in entries:
+            try:
+                self.path(entry.path)
+            except ValueError:
+                continue
+            if not entry.path.startswith(path):
+                continue
+            relative = entry.path[len(path):].rstrip("/")
+            if not relative or "/" in relative:
+                continue
+            metadata = entry.metadata
+            if not metadata.is_file and not metadata.is_dir:
+                continue
+            modified = metadata.last_modified
+            result.append({
+                "path": entry.path,
+                "type": "file" if metadata.is_file else "directory",
+                "size": metadata.content_length if metadata.is_file else None,
+                "updatedAt": modified.isoformat() if modified else None,
+            })
+        return result
+
 
 class FilesystemContext(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
@@ -183,9 +211,15 @@ def create_app(token=None, fs_root=None):
 
     async def listing(request: Request):
         data = await body(request)
-        return JSONResponse(
-            {"entries": await storage(data.get("context")).list(data.get("prefix", ""))}
-        )
+        mode = data.get("mode", "recursive")
+        backend = storage(data.get("context"))
+        if mode == "recursive":
+            entries = await backend.list(data.get("prefix", ""))
+        elif mode == "directory":
+            entries = await backend.list_directory(data.get("prefix", ""))
+        else:
+            raise ValueError("Invalid listing mode")
+        return JSONResponse({"entries": entries})
 
     async def rename(request: Request):
         data = await body(request)

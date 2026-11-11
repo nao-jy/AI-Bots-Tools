@@ -57,12 +57,12 @@ MCPサーバーのURLは、ホスト上からは`http://localhost:8081/king-of-t
 
 ## Sandbox API
 
-`sandbox_api/`はMCPではない独立したHTTPサービスで、現在はOpenSandboxを提供する。Sandboxの作成・コマンド・バイナリファイル・ターミナルの共通契約は[Sandbox API v1](./sandbox_api/README.md)を参照。プロバイダーの一覧はbot_managerが実行時にAPIから取得する。
+`sandbox_api/`はMCPではない独立したHTTPサービスで、現在はOpenSandboxを提供する。Sandboxの作成・コマンド・バイナリファイル・ターミナルの共通契約は[Sandbox API v1](./sandbox_api/README.md)を参照。プロバイダーごとにエンドポイントをbot_managerの管理者が登録する。
 
-1. bot_toolsの`.env`とbot_managerの環境ファイル（開発なら`.env.dev`、本番なら`.env.prd`）に、同じ十分長いランダムな`SANDBOX_API_TOKEN`を設定する。bot_toolsの`.env`にはOpenSandboxサーバーとSandbox APIで共有する`OPEN_SANDBOX_API_KEY`も設定する。どちらも例えば`openssl rand -hex 32`で生成できる。
+1. bot_toolsの`.env`に十分長いランダムな`SANDBOX_API_TOKEN`を設定する。bot_toolsの`.env`にはOpenSandboxサーバーとSandbox APIで共有する`OPEN_SANDBOX_API_KEY`も設定する。どちらも例えば`openssl rand -hex 32`で生成できる。
 2. `docker network create bot-tools-mcp`を一度実行する（MCP用に作成済みなら不要）。
 3. bot_toolsのルートから`docker compose --profile sandbox -f compose.yaml -f compose.bot-manager.yaml up -d --build sandbox-api`を実行する。OpenSandboxサーバーも起動する。Sandbox APIだけを起動する場合、MCPサーバーは起動しない。
-4. bot_managerの開発環境ではホスト上のアプリに`SANDBOX_API_URL=http://localhost:8090`を設定する。本番環境ではbot_managerの手順に従ってマイグレーション後、`docker compose --env-file .env.prd -f infra/compose.production.yaml -f infra/compose.bot-tools.yaml up -d --build`を実行する。overrideが`SANDBOX_API_URL=http://sandbox-api:8090`を設定するため、以後もComposeを更新するときはoverrideを指定する。
+4. bot_managerの管理者設定でSandbox APIを登録する。開発環境のURLは`http://localhost:8090`、本番Composeでは`http://sandbox-api:8090`を使い、ヘッダーに`Authorization: Bearer <SANDBOX_API_TOKEN>`を設定する。本番環境ではbot_managerの手順に従ってマイグレーション後、`docker compose --env-file .env.prd -f infra/compose.production.yaml -f infra/compose.bot-tools.yaml up -d --build`を実行する。以後もComposeを更新するときは共有ネットワーク用overrideを指定する。
 
 OpenSandboxサーバーとその設定はbot_toolsで管理し、Sandbox APIはCompose内の`opensandbox-server:3000`に接続する。APIポートは既定でホストのループバックにのみ公開する。別構成では`SANDBOX_OPEN_SANDBOX_DOMAIN`と`SANDBOX_API_BIND_ADDRESS`を変更できる。APIトークンを持つクライアントはSandbox内でコマンドを実行できるため、公開範囲を制限し、必要に応じてTLSを設定する。E2Bの直接連携はbot_managerから削除済み。
 
@@ -72,11 +72,11 @@ OpenSandboxサーバーとその設定はbot_toolsで管理し、Sandbox APIはC
 
 `filesystem_api/`はクライアント指定のOpenDALサービスを操作する独立したPython製HTTPサービス。API契約とローカルFSのルート制限は[Filesystem API v1](./filesystem_api/README.md)を参照。bot_managerがメモリと一時ファイルの用途別設定を管理する。
 
-1. bot_toolsの`.env`とbot_managerの環境ファイルに同じ`FILESYSTEM_API_TOKEN`を設定する。
+1. bot_toolsの`.env`に十分長い`FILESYSTEM_API_TOKEN`を設定する。
 2. 共有ネットワーク`bot-tools-mcp`を作成済みにする。bot_toolsで `docker compose --profile filesystem -f compose.yaml -f compose.bot-manager.yaml up -d --build filesystem-api` を実行する。
-3. ホスト上のbot_managerには `FILESYSTEM_API_URL=http://localhost:8091` を設定する。本番Composeでは `infra/compose.bot-tools.yaml` が共有ネットワーク上のURLを設定する。
+3. bot_managerの管理者設定でFilesystem APIを登録する。開発環境のURLは `http://localhost:8091`、本番Composeでは `http://filesystem-api:8091` を指定し、ヘッダーに `Authorization: Bearer <FILESYSTEM_API_TOKEN>`、contextに例えば `{"service":"fs","config":{"root":""}}` を設定する。ボットのメモリまたは組織の一時ファイル用ストレージとして登録済みAPIを選択する。
 
-既定のファイルはbot_toolsのDockerボリューム`filesystem-data`に保存される。既存のbot_manager側のローカルデータは自動移行しない。サービスは既定でポートをホストのループバックに公開する。
+発行済みの一時ファイルURLは発行時のAPIを参照するため、保存先を変更した後もリンクの有効期限が切れるまでは旧APIを残す。既定のファイルはbot_toolsのDockerボリューム`filesystem-data`に保存される。既存のbot_manager側のローカルデータは自動移行しない。サービスは既定でポートをホストのループバックに公開する。
 
 ## Remote filesとGoogle Drive
 

@@ -85,20 +85,16 @@ class FakeProvider:
 class SandboxApiTest(unittest.TestCase):
     def test_lifecycle_commands_files_and_terminal(self):
         provider = FakeProvider()
-        app = create_app(providers=[provider], token="secret")
+        app = create_app(provider=provider, token="secret")
         headers = {"Authorization": "Bearer secret"}
         options = {
-            "provider": "Fake",
             "envs": {"A": "B"},
             "allowedDomains": ["example.com"],
             "initCommands": ["setup"],
         }
         with TestClient(app) as client:
-            self.assertEqual(client.get("/v1/providers").status_code, 401)
-            self.assertEqual(
-                client.get("/v1/providers", headers=headers).json(),
-                {"providers": ["Fake"]},
-            )
+            self.assertEqual(client.get("/v1/instances").status_code, 401)
+            self.assertEqual(client.get("/v1/providers", headers=headers).status_code, 404)
             result = client.post("/v1/instances", json=options, headers=headers)
             self.assertEqual(result.status_code, 201, result.text)
             self.assertEqual(result.json(), {"instanceId": "instance-1"})
@@ -121,7 +117,7 @@ class SandboxApiTest(unittest.TestCase):
                 ["execute", "instance-1", {"A": "B"}, "echo ok"], provider.events
             )
             file = base + "/file"
-            params = {"provider": "Fake", "path": "dir/file.bin"}
+            params = {"path": "dir/file.bin"}
             data = bytes([0, 1, 255])
             self.assertEqual(
                 client.put(
@@ -175,7 +171,7 @@ class SandboxApiTest(unittest.TestCase):
             )
             self.assertEqual(
                 client.request(
-                    "DELETE", base, json={"provider": "Fake"}, headers=headers
+                    "DELETE", base, headers=headers
                 ).status_code,
                 204,
             )
@@ -184,8 +180,8 @@ class SandboxApiTest(unittest.TestCase):
     def test_terminal_serializes_operations_on_same_instance(self):
         provider = FakeProvider()
         headers = {"Authorization": "Bearer secret"}
-        opts = {"provider": "Fake", "envs": {}, "allowedDomains": []}
-        with TestClient(create_app(providers=[provider], token="secret")) as client:
+        opts = {"envs": {}, "allowedDomains": []}
+        with TestClient(create_app(provider=provider, token="secret")) as client:
             with client.websocket_connect("/v1/terminals", headers=headers) as ws:
                 ws.send_json(
                     {
@@ -226,15 +222,14 @@ class SandboxApiTest(unittest.TestCase):
 
     def test_disconnected_terminal_is_closed(self):
         provider = FakeProvider()
-        with TestClient(create_app(providers=[provider], token="secret")) as client:
+        with TestClient(create_app(provider=provider, token="secret")) as client:
             with client.websocket_connect(
                 "/v1/terminals", headers={"Authorization": "Bearer secret"}
             ) as ws:
                 ws.send_json(
                     {
                         "type": "open",
-                        "provider": "Fake",
-                        "instanceId": "instance-1",
+                                    "instanceId": "instance-1",
                         "envs": {},
                         "allowedDomains": [],
                         "size": {"cols": 80, "rows": 24},

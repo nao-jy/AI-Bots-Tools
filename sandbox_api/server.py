@@ -23,17 +23,17 @@ MAX_FILE_BYTES = 10 * 1024 * 1024
 MAX_JSON_BYTES = 1024 * 1024
 
 
-def create_app(*, providers=None, token: str | None = None) -> Starlette:
+def create_app(*, provider=None, token: str | None = None) -> Starlette:
     if not token:
         raise ValueError("SANDBOX_API_TOKEN is required")
-    available = providers if providers is not None else [OpenSandboxProvider()]
+    backend = provider if provider is not None else OpenSandboxProvider()
     terminals: set[asyncio.Task] = set()
     terminal_cleanups: set[asyncio.Task] = set()
-    locks: dict[tuple[str, str], tuple[asyncio.Lock, int]] = {}
+    locks: dict[str, tuple[asyncio.Lock, int]] = {}
 
     @asynccontextmanager
-    async def instance_guard(provider_name: str, instance_id: str):
-        key = (provider_name, instance_id)
+    async def instance_guard(instance_id: str):
+        key = instance_id
         lock, count = locks.get(key, (asyncio.Lock(), 0))
         locks[key] = (lock, count + 1)
         try:
@@ -51,14 +51,8 @@ def create_app(*, providers=None, token: str | None = None) -> Starlette:
             return False
         return hmac.compare_digest(header[7:].encode(), token.encode())
 
-    async def provider(name: str):
-        for item in available:
-            if item.name == name and await item.is_available():
-                return item
-        raise ValueError("Unsupported sandbox provider")
-
     def check_options(body: Any) -> None:
-        if not isinstance(body, dict) or not isinstance(body.get("provider"), str):
+        if not isinstance(body, dict):
             raise ValueError("Invalid sandbox options")
         envs, domains = body.get("envs"), body.get("allowedDomains")
         if not isinstance(envs, dict) or not all(
@@ -85,11 +79,6 @@ def create_app(*, providers=None, token: str | None = None) -> Starlette:
             raise ValueError("Expected object")
         return value
 
-    async def list_providers(request: Request) -> Response:
-        return JSONResponse(
-            {"providers": [p.name for p in available if await p.is_available()]}
-        )
-
     async def create_instance(request: Request) -> Response:
         data = await json_body(request)
         check_options(data)
@@ -98,7 +87,6 @@ def create_app(*, providers=None, token: str | None = None) -> Starlette:
             isinstance(x, str) for x in commands
         ):
             raise ValueError("Invalid initialization commands")
-        backend = await provider(data["provider"])
         instance_id = await backend.create(
             data["envs"], data["allowedDomains"], commands
         )
@@ -110,8 +98,7 @@ def create_app(*, providers=None, token: str | None = None) -> Starlette:
     async def configure_instance(request: Request) -> Response:
         data = await json_body(request)
         check_options(data)
-        backend = await provider(data["provider"])
-        async with instance_guard(data["provider"], request.path_params["instance_id"]):
+        async with instance_guard(request.path_params["instance_id"]):
             await backend.configure(
                 request.path_params["instance_id"], data["allowedDomains"]
             )
@@ -122,8 +109,7 @@ def create_app(*, providers=None, token: str | None = None) -> Starlette:
         check_options(data)
         if not isinstance(data.get("command"), str):
             raise ValueError("Invalid command")
-        backend = await provider(data["provider"])
-        async with instance_guard(data["provider"], request.path_params["instance_id"]):
+        async with instance_guard(request.path_params["instance_id"]):
             connection = await backend.connect(
                 request.path_params["instance_id"], data["envs"]
             )
@@ -134,14 +120,12 @@ def create_app(*, providers=None, token: str | None = None) -> Starlette:
 
     async def get_file(request: Request) -> Response:
         path = request.query_params.get("path")
-        provider_name = request.query_params.get("provider")
-        if not path or not provider_name:
+        if not path:
             raise ValueError("Invalid file")
-        backend = await provider(provider_name)
         instance_id = request.path_params["instance_id"]
 
         async def stream():
-            async with instance_guard(provider_name, instance_id):
+            async with instance_guard(instance_id):
                 connection = await backend.connect(instance_id, {})
                 try:
                     async for chunk in connection.read_file(path):
@@ -153,17 +137,14 @@ def create_app(*, providers=None, token: str | None = None) -> Starlette:
 
     async def put_file(request: Request) -> Response:
         path = request.query_params.get("path")
-        provider_name = request.query_params.get("provider")
         if (
             not path
-            or not provider_name
             or request.headers.get("content-type", "").split(";")[0].lower()
             != "application/octet-stream"
         ):
             raise ValueError("Invalid file")
         data = await body_bytes(request, MAX_FILE_BYTES)
-        backend = await provider(provider_name)
-        async with instance_guard(provider_name, request.path_params["instance_id"]):
+        async with instance_guard(request.path_params["instance_id"]):
             connection = await backend.connect(request.path_params["instance_id"], {})
             try:
                 await connection.write_file(path, data)
@@ -176,8 +157,7 @@ def create_app(*, providers=None, token: str | None = None) -> Starlette:
         check_options(data)
         if not isinstance(data.get("command"), str):
             raise ValueError("Invalid command")
-        backend = await provider(data["provider"])
-        async with instance_guard(data["provider"], request.path_params["instance_id"]):
+        async with instance_guard(request.path_params["instance_id"]):
             return JSONResponse(
                 await backend.open_network_command(
                     request.path_params["instance_id"],
@@ -188,13 +168,8 @@ def create_app(*, providers=None, token: str | None = None) -> Starlette:
             )
 
     async def destroy_instance(request: Request) -> Response:
-        data = await json_body(request)
-        if not isinstance(data.get("provider"), str):
-            raise ValueError("Invalid provider")
-        async with instance_guard(data["provider"], request.path_params["instance_id"]):
-            await (await provider(data["provider"])).destroy(
-                request.path_params["instance_id"]
-            )
+        async with instance_guard(request.path_params["instance_id"]):
+            await backend.destroy(request.path_params["instance_id"])
         return Response(status_code=204)
 
     async def terminal_socket(websocket: WebSocket) -> None:
@@ -256,8 +231,7 @@ def create_app(*, providers=None, token: str | None = None) -> Starlette:
                 )
             ):
                 raise ValueError("Invalid terminal options")
-            backend = await provider(data["provider"])
-            pending_guard = instance_guard(data["provider"], data["instanceId"])
+            pending_guard = instance_guard(data["instanceId"])
             await pending_guard.__aenter__()
             guard = pending_guard
             terminal = await backend.terminal(
@@ -333,7 +307,6 @@ def create_app(*, providers=None, token: str | None = None) -> Starlette:
             await asyncio.gather(*list(terminal_cleanups), return_exceptions=True)
 
     routes = [
-        Route("/v1/providers", list_providers, methods=["GET"]),
         Route("/v1/instances", create_instance, methods=["POST"]),
         Route(
             "/v1/instances/{instance_id}/configure",

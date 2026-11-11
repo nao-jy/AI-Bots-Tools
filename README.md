@@ -99,7 +99,7 @@ OpenSandboxサーバーとその設定はbot_toolsで管理し、Sandbox APIはC
 2. bot_toolsで `docker compose --profile filesystem up -d --build nginx filesystem-api` を実行する。Nginxとその依存先のMCPサーバーも起動し、共有ネットワークが作成される。
 3. bot_managerの管理者設定でFilesystem APIを登録する。共有ネットワーク内のURL `http://bot-tools/filesystem` を指定し、ヘッダーに `Authorization: Bearer <FILESYSTEM_API_TOKEN>`、contextに例えば `{"service":"fs","config":{"root":""}}` を設定する。ボットのメモリまたは組織の一時ファイル用ストレージとして登録済みAPIを選択する。
 
-以前のURL `http://sandbox-api:8090` または `http://filesystem-api:8091` をbot_managerに登録済みの場合は、上記のNginx経由のURLへ変更する。発行済みの一時ファイルURLは発行時のAPIを参照するため、保存先を変更した後もリンクの有効期限が切れるまでは旧APIを残す。既定のファイルはbot_toolsのDockerボリューム`filesystem-data`に保存される。既存のbot_manager側のローカルデータは自動移行しない。APIポートはホストに公開しない。
+既定のファイルはbot_toolsのDockerボリューム`filesystem-data`に保存される。既存のbot_manager側のローカルデータは自動移行しない。APIポートはホストに公開しない。
 
 ## Remote filesとGoogle Drive
 

@@ -28,6 +28,31 @@ DockerとDocker Composeが必要。Python依存関係のインストールには
 
 停止は`docker compose down`。ログは`docker compose logs -f`で確認できる。検索にはSearXNGから外部検索エンジンへの接続が必要。
 
+## サービスを個別に更新する
+
+以下はbot_toolsのリポジトリのルートで実行する。`--no-deps` を指定すると、依存先や他のサービスを再作成せずに対象だけを更新できる。対象サービス自体はコンテナの入れ替え中に短時間利用できず、実行中のリクエストや接続は切れる場合がある。依存先は起動済みであること。
+
+MCPサーバーの更新例（Google Drive）:
+
+```bash
+docker compose up -d --build --no-deps gdrive-mcp
+docker compose exec nginx nginx -t
+docker compose exec nginx nginx -s reload
+```
+
+`gdrive-mcp` を `web-search-mcp`、`king-of-time-mcp`、`remote-files-mcp` に置き換えれば、それぞれを個別に更新できる。MCP向けのNginx設定は名前解決結果を読み込み時に固定するため、コンテナ再作成後に設定検証とreloadを行う。reloadはNginxコンテナの再起動ではなく、他のサービスは稼働したまま。別のMCPサーバーの名前解決に失敗すると設定検証やreloadが失敗するので、原因を解消して再実行し、必要に応じて `docker compose logs nginx` を確認する。
+
+Filesystem APIとSandbox APIの更新:
+
+```bash
+docker compose --profile filesystem up -d --build --no-deps filesystem-api
+docker compose --profile sandbox up -d --build --no-deps sandbox-api
+```
+
+この2つの接続先はNginxが動的に名前解決するため、通常はreload不要。DNSキャッシュの更新まで一時的に接続できない場合がある。Sandbox APIの更新時はターミナル接続が切れる。Remote filesとGoogle Driveでは、サーバーのメモリに保存中の一時ファイルURLも対象サーバーの再作成で無効になる。
+
+`--no-deps` は依存サービスを更新しない。`common/` など複数サービスが使うコードを変更した場合は、影響を受けるサービスをそれぞれ再ビルドする。各ツールとAPIの契約に互換性がない変更を行う場合は、呼び出し側も対応する必要がある。
+
 ## bot_managerから利用する
 
 ホストへのポート公開は行わない。bot_managerは共有Dockerネットワークに参加するコンテナとして起動する。ホスト上で動く開発サーバーからは `http://bot-tools` に直接接続できない。

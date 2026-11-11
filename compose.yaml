@@ -1,8 +1,12 @@
 services:
   nginx:
+    networks:
+      default:
+      bot-tools:
+        aliases:
+          - bot-tools-mcp
+          - bot-tools
     image: nginx:1.27-alpine
-    ports:
-      - "${MCP_BIND_ADDRESS:-127.0.0.1}:${MCP_PORT:-8081}:80"
     volumes:
       - ./nginx/mcp.conf:/etc/nginx/conf.d/default.conf:ro
     depends_on:
@@ -16,36 +20,48 @@ services:
     build: ./web_search
     environment:
       SEARXNG_URL: http://searxng:8080
-      MCP_ALLOWED_ORIGIN: ${MCP_ALLOWED_ORIGIN:-http://localhost:8081}
+      MCP_ALLOWED_ORIGIN: ${MCP_ALLOWED_ORIGIN:-http://bot-tools}
     depends_on:
       - searxng
     restart: unless-stopped
 
   king-of-time-mcp:
+    networks:
+      - default
+      - egress
     build:
       context: .
       dockerfile: king_of_time/Dockerfile
     environment:
-      MCP_ALLOWED_ORIGIN: ${MCP_ALLOWED_ORIGIN:-http://localhost:8081}
+      MCP_ALLOWED_ORIGIN: ${MCP_ALLOWED_ORIGIN:-http://bot-tools}
     restart: unless-stopped
 
   remote-files-mcp:
+    networks:
+      - default
+      - egress
     build:
       context: .
       dockerfile: remote_files/Dockerfile
     environment:
-      MCP_ALLOWED_ORIGIN: ${MCP_ALLOWED_ORIGIN:-http://localhost:8081}
+      MCP_ALLOWED_ORIGIN: ${MCP_ALLOWED_ORIGIN:-http://bot-tools}
     restart: unless-stopped
 
   gdrive-mcp:
+    networks:
+      - default
+      - egress
     build:
       context: .
       dockerfile: gdrive/Dockerfile
     environment:
-      MCP_ALLOWED_ORIGIN: ${MCP_ALLOWED_ORIGIN:-http://localhost:8081}
+      MCP_ALLOWED_ORIGIN: ${MCP_ALLOWED_ORIGIN:-http://bot-tools}
     restart: unless-stopped
 
   opensandbox-server:
+    networks:
+      - default
+      - egress
     profiles: [sandbox]
     image: opensandbox/server:release-1.2.0
     restart: unless-stopped
@@ -59,6 +75,9 @@ services:
       OPENSANDBOX_SERVER_API_KEY: ${OPEN_SANDBOX_API_KEY:-}
 
   sandbox-api:
+    networks:
+      - default
+      - egress
     profiles: [sandbox]
     stop_grace_period: 45s
     build: ./sandbox_api
@@ -68,25 +87,27 @@ services:
       SANDBOX_API_TOKEN: ${SANDBOX_API_TOKEN:-}
       OPEN_SANDBOX_DOMAIN: ${SANDBOX_OPEN_SANDBOX_DOMAIN:-opensandbox-server:3000}
       OPEN_SANDBOX_API_KEY: ${OPEN_SANDBOX_API_KEY:-}
-    ports:
-      - "${SANDBOX_API_BIND_ADDRESS:-127.0.0.1}:${SANDBOX_API_PORT:-8090}:8090"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     restart: unless-stopped
 
   filesystem-api:
+    networks:
+      - default
+      - egress
     profiles: [filesystem]
     build: ./filesystem_api
     environment:
       FILESYSTEM_API_TOKEN: ${FILESYSTEM_API_TOKEN:-}
       FILESYSTEM_FS_ROOT: /data
-    ports:
-      - "${FILESYSTEM_API_BIND_ADDRESS:-127.0.0.1}:${FILESYSTEM_API_PORT:-8091}:8091"
     volumes:
       - filesystem-data:/data
     restart: unless-stopped
 
   searxng:
+    networks:
+      - default
+      - egress
     image: docker.io/searxng/searxng:${SEARXNG_VERSION:-latest}
     environment:
       SEARXNG_SECRET: ${SEARXNG_SECRET:?Set SEARXNG_SECRET in .env}
@@ -98,3 +119,12 @@ services:
 
 volumes:
   filesystem-data:
+
+networks:
+  default:
+    internal: true
+  bot-tools:
+    name: bot-tools-mcp
+    internal: true
+  egress:
+    driver: bridge

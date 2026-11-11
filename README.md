@@ -22,7 +22,7 @@ bot_manager ── 共有内部ネットワーク ── http://bot-tools/<tool>
 DockerとDocker Composeが必要。Python依存関係のインストールにはコンテナ内で`uv`を使うため、ホストに`uv`をインストールする必要はない。
 
 1. `cp .env.sample .env`で設定ファイルを作る。
-2. `.env`の`SEARXNG_SECRET`を十分長いランダムな値に変更する。たとえば`openssl rand -hex 32`で生成できる。
+2. `.env`の`SEARXNG_SECRET`、`SANDBOX_API_TOKEN`、`OPEN_SANDBOX_API_KEY`をそれぞれ十分長いランダムな値に変更する。たとえば`openssl rand -hex 32`で生成できる。
 3. `docker compose up --build -d`を実行する。
 4. 共有ネットワークに参加するクライアントに `http://bot-tools/web-search/mcp` を登録する。
 
@@ -46,7 +46,7 @@ Filesystem APIとSandbox APIの更新:
 
 ```bash
 docker compose --profile filesystem up -d --build --no-deps filesystem-api
-docker compose --profile sandbox up -d --build --no-deps sandbox-api
+docker compose up -d --build --no-deps sandbox-api
 ```
 
 この2つの接続先はNginxが動的に名前解決するため、通常はreload不要。DNSキャッシュの更新まで一時的に接続できない場合がある。Sandbox APIの更新時はターミナル接続が切れる。Remote filesとGoogle Driveでは、サーバーのメモリに保存中の一時ファイルURLも対象サーバーの再作成で無効になる。
@@ -84,7 +84,7 @@ bot_managerの組み込みWeb検索は削除済み。引き続き検索を使う
 `sandbox_api/`はMCPではない独立したHTTPサービスで、現在はOpenSandboxを提供する。Sandboxの作成・コマンド・バイナリファイル・ターミナルの共通契約は[Sandbox API v1](./sandbox_api/README.md)を参照。プロバイダーごとにエンドポイントをbot_managerの管理者が登録する。
 
 1. bot_toolsの`.env`に十分長いランダムな`SANDBOX_API_TOKEN`を設定する。bot_toolsの`.env`にはOpenSandboxサーバーとSandbox APIで共有する`OPEN_SANDBOX_API_KEY`も設定する。どちらも例えば`openssl rand -hex 32`で生成できる。
-2. bot_toolsのルートから`docker compose --profile sandbox up -d --build nginx sandbox-api`を実行する。Nginx、その依存先のMCPサーバー、OpenSandboxサーバーも起動する。
+2. bot_toolsのルートから`docker compose up --build -d`を実行する。Nginx、MCPサーバー、Sandbox API、OpenSandboxサーバーが起動する。
 3. bot_managerの管理者設定でSandbox APIを登録する。共有ネットワーク内のURL `http://bot-tools/sandbox` を使い、ヘッダーに`Authorization: Bearer <SANDBOX_API_TOKEN>`を設定する。本番環境ではbot_managerの手順に従ってマイグレーション後、`docker compose --env-file .env.prd -f infra/compose.production.yaml up -d --build`を実行する。
 
 OpenSandboxサーバーとその設定はbot_toolsで管理し、Sandbox APIはCompose内の`opensandbox-server:3000`に接続する。APIポートはホストに公開しない。別のOpenSandboxサーバーに接続する場合は`SANDBOX_OPEN_SANDBOX_DOMAIN`を変更できる。APIトークンを持つクライアントはSandbox内でコマンドを実行できるため、公開範囲を制限し、必要に応じてTLSを設定する。E2Bの直接連携はbot_managerから削除済み。
@@ -117,9 +117,9 @@ URLはランダムなトークンを含み、有効期間は5分。URLを知っ�
 
 `default` と `bot-tools-mcp` はDockerの内部ネットワーク。NginxとWeb検索MCPは内部ネットワークだけに接続し、ホストにポートを公開しない。外部接続が必要なSearXNG、King of Time、Remote files、Google Drive、Filesystem API、OpenSandbox関連サービスは別の `egress` ネットワークにも接続するため、システム全体がインターネットから隔離されるわけではない。OpenSandboxが作成する実行用コンテナの通信はOpenSandbox側の設定に従う。
 
-Sandbox APIとFilesystem APIはNginx経由で利用し、両APIは共有ネットワークには直接参加しない。オプションのAPIが未起動のときは、そのパスへのリクエストはエラーになるが、NginxとMCPは起動できる。共有ネットワークに参加できるコンテナは、認証のないMCPエンドポイントにアクセスできる。ネットワーク参加者を信頼できる範囲に限定する。Sandbox APIとFilesystem APIはBearerトークンで認証する。通信はHTTPであり、別ホストや信頼できないネットワークで使う場合はTLS・認証などを別途用意する。
+Sandbox APIとFilesystem APIはNginx経由で利用し、両APIは共有ネットワークには直接参加しない。Filesystem APIが未起動のときは、そのパスへのリクエストはエラーになるが、NginxとMCPは起動できる。共有ネットワークに参加できるコンテナは、認証のないMCPエンドポイントにアクセスできる。ネットワーク参加者を信頼できる範囲に限定する。Sandbox APIとFilesystem APIはBearerトークンで認証する。通信はHTTPであり、別ホストや信頼できないネットワークで使う場合はTLS・認証などを別途用意する。
 
-既存の `bot-tools-mcp` ネットワークは内部ネットワークへの変更に伴い再作成が必要。両プロジェクトとほかの接続中コンテナを停止・切断してから、bot_toolsで `docker compose --profile sandbox --profile filesystem down` を実行し、ネットワークが残っていれば `docker network rm bot-tools-mcp` で削除する。その後bot_tools、bot_managerの順に起動する。ボリュームを消す `-v` は指定しない。
+既存の `bot-tools-mcp` ネットワークは内部ネットワークへの変更に伴い再作成が必要。両プロジェクトとほかの接続中コンテナを停止・切断してから、bot_toolsで `docker compose --profile filesystem down` を実行し、ネットワークが残っていれば `docker network rm bot-tools-mcp` で削除する。その後bot_tools、bot_managerの順に起動する。ボリュームを消す `-v` は指定しない。
 
 ## 実装方針
 

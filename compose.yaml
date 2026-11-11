@@ -62,7 +62,6 @@ services:
     networks:
       - default
       - egress
-    profiles: [sandbox]
     image: opensandbox/server:release-1.2.0
     restart: unless-stopped
     extra_hosts:
@@ -78,7 +77,6 @@ services:
     networks:
       - default
       - egress
-    profiles: [sandbox]
     stop_grace_period: 45s
     build: ./sandbox_api
     depends_on:
